@@ -56,8 +56,9 @@ To keep the code small, this harness omits task MCP tools (so `kit check` prints
 
 ## Provenance and license
 
-Plainly: this harness is built on the eval-kit baseline published by Google. `serve.py`, `taskbridge.py`, and `submission.yaml` retain their original "Copyright 2026 Google LLC" headers and are licensed under the **Apache License 2.0** named in those headers. The repo's `LICENSE` file is MIT (Moose Creek Media) — that mismatch is a known open item, listed in `ROADMAP.md` as blocked on the project owner, and it is stated here rather than smoothed over. Treat the Apache-2.0 headers as governing the files that carry them.
+Plainly: this harness is built on the eval-kit baseline published by Google. `serve.py`, `taskbridge.py`, and `submission.yaml` retain their original "Copyright 2026 Google LLC" headers, licensed under the **Apache License 2.0** named in those headers. The repo as a whole is licensed under the Apache License 2.0 — see `LICENSE` — so the repo license and the file headers agree.
 
 ## Citation
 
 If you use this harness in evaluation work, please cite it — GitHub's "Cite this repository" button reads `CITATION.cff`.
+
