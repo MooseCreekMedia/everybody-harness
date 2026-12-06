@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this harness in evaluation work, please cite it as below."
+title: "everybody-harness: a minimal agent harness for model evaluation"
+abstract: "A small agent harness that runs a model against a task inside a container: the model gets the task plus bash, read_file, and write_file tools and works until it answers without calling a tool. Includes deadline wrap-up, retry with backoff, context trimming, and per-call usage reporting over the taskbridge protocol."
+authors:
+  - family-names: Ellis
+    given-names: Jeffery
+    affiliation: "Moose Creek Media"
+version: 0.1.0
+date-released: 2026-12-04
+url: "https://github.com/MooseCreekMedia/everybody-harness"
+keywords:
+  - llm-evaluation
+  - agent-harness
+  - ai-agents
+  - benchmark
