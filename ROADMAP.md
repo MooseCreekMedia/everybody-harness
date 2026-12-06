@@ -10,6 +10,10 @@ small series, and each lands only with its checks green.
       set) in `tests/`, running in CI on every push.
 - [x] `examples/local-run.md` — running the harness outside an evaluator.
 - [x] CI smoke workflow: install, compile, import, unit tests.
+- [x] **License resolution.** The repo `LICENSE` is Apache-2.0,
+      matching the Google LLC Apache-2.0 headers on the eval-kit
+      baseline files (`serve.py`, `taskbridge.py`, `submission.yaml`).
+      Owner decision, Dec 6, 2026.
 
 ## Next
 
@@ -37,10 +41,3 @@ small series, and each lands only with its checks green.
 - [ ] **Type annotations on `serve.py`'s public functions**, matching the
       style `taskbridge.py` already uses.
 
-## Blocked on the owner
-
-- [ ] **License/provenance resolution.** `serve.py`, `taskbridge.py`,
-      and `submission.yaml` carry Google LLC Apache-2.0 headers (the
-      eval-kit baseline); the repo `LICENSE` is MIT. Which license
-      governs the repo as a whole is the owner's call — see
-      "Provenance and license" in the README. Not a code task.
