@@ -1,0 +1,36 @@
+name: smoke
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned dependencies (plus pytest for the unit tests)
+        run: pip install -r requirements.txt pytest
+
+      - name: Compile both modules
+        run: python -m py_compile serve.py taskbridge.py
+
+      # serve.py reads MODEL_NAME at import time and builds its API client at
+      # module level; the evaluator supplies the real values. Dummy values
+      # are enough to prove the modules import cleanly.
+      - name: Import smoke test
+        env:
+          MODEL_NAME: smoke-test
+          OPENAI_API_KEY: smoke-test
+        run: python -c "import taskbridge, serve; print('imports OK')"
+
+      - name: Unit tests
+        env:
+          MODEL_NAME: smoke-test
+          OPENAI_API_KEY: smoke-test
+        run: python -m pytest tests/ -q
