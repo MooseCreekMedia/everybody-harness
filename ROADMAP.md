@@ -14,15 +14,14 @@ small series, and each lands only with its checks green.
       matching the Google LLC Apache-2.0 headers on the eval-kit
       baseline files (`serve.py`, `taskbridge.py`, `submission.yaml`).
       Owner decision, Dec 6, 2026.
+- [x] Tests for `marked()` and `shorten()` in `tests/`: which messages
+      get cache marks for a Claude model vs. others (and that the stored
+      conversation is not mutated), and — with a stub session — that
+      trimming keeps the first 1,000 characters (`CUT_KEEP`) of the
+      older half of long tool outputs.
 
 ## Next
 
-- [ ] **Tests for `marked()` and `shorten()`.** The cache-marking and
-      context-trimming paths are the subtlest logic in `serve.py` and
-      currently untested. `marked()` is pure; `shorten()` needs a stub
-      session. Cover: which messages get cache marks for a Claude model
-      vs. others, and that trimming keeps the first 1,000 characters
-      (`CUT_KEEP`) of the older half of long tool outputs.
 - [ ] **Configuration reference.** One table documenting every knob a
       user can actually turn — `MODEL_NAME`, `REASONING_EFFORT`,
       `MAX_OUTPUT_TOKENS`, `PORT`, `WRAP_UP_SEC`, `RESULT_CHARS`,
@@ -40,4 +39,5 @@ small series, and each lands only with its checks green.
       session already tracks most of this; the work is emitting it.
 - [ ] **Type annotations on `serve.py`'s public functions**, matching the
       style `taskbridge.py` already uses.
+
 
