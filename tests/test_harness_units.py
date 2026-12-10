@@ -1,14 +1,18 @@
 """Offline unit tests for the pure helpers in serve.py.
 
-These cover the two pieces of the harness that can be verified without a
-model, a container, or an evaluator: the tool-definition builder and the
-middle-truncation applied to long tool results. Run with:
+These cover the pieces of the harness that can be verified without a
+model, a container, or an evaluator: the tool-definition builder, the
+middle-truncation applied to long tool results, the Claude cache-marking
+in `marked()`, and the context trimming in `shorten()` (with a stub
+session). Run with:
 
     MODEL_NAME=smoke-test OPENAI_API_KEY=smoke-test python -m pytest tests/ -q
 
 (The environment variables exist because serve.py reads MODEL_NAME and
 builds its API client at import time; the evaluator supplies real values.)
 """
+
+import asyncio
 
 import serve
 
@@ -54,3 +58,159 @@ def test_clip_middle_truncates_long_text():
     assert f"{cut} characters cut" in out
     # Output is the kept characters plus one short marker line.
     assert len(out) < serve.RESULT_CHARS + 64
+
+
+
+# --- marked(): Claude cache-marking -------------------------------------
+
+
+def _messages():
+    return [
+        {"role": "system", "content": "system prompt"},
+        {"role": "user", "content": "middle message"},
+        {"role": "user", "content": "newest message"},
+    ]
+
+
+def test_marked_returns_messages_itself_for_other_models(monkeypatch):
+    monkeypatch.setattr(serve, "CACHE_MARK", False)
+    messages = _messages()
+    assert serve.marked(messages) is messages
+
+
+def test_marked_marks_system_and_newest_for_claude(monkeypatch):
+    monkeypatch.setattr(serve, "CACHE_MARK", True)
+    messages = _messages()
+    out = serve.marked(messages)
+    assert out is not messages
+    for index, text in ((0, "system prompt"), (2, "newest message")):
+        assert out[index]["content"] == [
+            {
+                "type": "text",
+                "text": text,
+                "cache_control": {"type": "ephemeral"},
+            }
+        ]
+        # Other fields of the message are preserved.
+        assert out[index]["role"] == messages[index]["role"]
+    # The middle message is left alone (the same object).
+    assert out[1] is messages[1]
+    # The stored conversation is not mutated: each turn marks its own copy.
+    assert messages == _messages()
+
+
+def test_marked_single_message_is_marked_once(monkeypatch):
+    monkeypatch.setattr(serve, "CACHE_MARK", True)
+    out = serve.marked([{"role": "system", "content": "only message"}])
+    assert len(out) == 1
+    assert out[0]["content"] == [
+        {
+            "type": "text",
+            "text": "only message",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
+
+def test_marked_non_string_content_gets_top_level_mark(monkeypatch):
+    monkeypatch.setattr(serve, "CACHE_MARK", True)
+    messages = [
+        {"role": "system", "content": ""},
+        {"role": "assistant"},
+    ]
+    out = serve.marked(messages)
+    # Empty / missing content cannot be wrapped as a text block, so the
+    # mark goes on the message itself and the content is untouched.
+    assert out[0]["cache_control"] == {"type": "ephemeral"}
+    assert out[0]["content"] == ""
+    assert out[1]["cache_control"] == {"type": "ephemeral"}
+    assert "content" not in out[1]
+    assert "cache_control" not in messages[0]
+    assert "cache_control" not in messages[1]
+
+
+# --- shorten(): context trimming -----------------------------------------
+
+CUT_SUFFIX = "\n[... cut to save context; run the tool again if needed]"
+
+
+class StubSession:
+    """The smallest session shorten() needs: an async log()."""
+
+    def __init__(self):
+        self.logs = []
+
+    async def log(self, text):
+        self.logs.append(text)
+
+
+def _tool(content):
+    return {"role": "tool", "tool_call_id": "1", "content": content}
+
+
+def _run_shorten(messages):
+    session = StubSession()
+    result = asyncio.run(serve.shorten(session, messages))
+    return result, session
+
+
+def test_shorten_returns_false_when_nothing_is_long():
+    messages = [
+        _tool("short"),
+        # Exactly at the threshold is not long: the check is strictly over.
+        _tool("x" * (2 * serve.CUT_KEEP)),
+        # A long non-tool message is never a candidate.
+        {"role": "user", "content": "y" * (3 * serve.CUT_KEEP)},
+    ]
+    result, session = _run_shorten(messages)
+    assert result is False
+    assert session.logs == []
+    assert messages[0]["content"] == "short"
+    assert len(messages[1]["content"]) == 2 * serve.CUT_KEEP
+
+
+def test_shorten_cuts_one_long_tool_result_to_cut_keep():
+    long_text = "a" * (2 * serve.CUT_KEEP + 500)
+    messages = [_tool(long_text)]
+    result, session = _run_shorten(messages)
+    assert result is True
+    assert messages[0]["content"] == long_text[: serve.CUT_KEEP] + CUT_SUFFIX
+    # The kept prefix is exactly CUT_KEEP characters.
+    kept = messages[0]["content"][: -len(CUT_SUFFIX)]
+    assert len(kept) == serve.CUT_KEEP == 1000
+    assert session.logs == ["context full: cut 1 old tool results"]
+
+
+def test_shorten_cuts_only_the_older_half_of_long_tool_results():
+    messages = [
+        _tool("a" * 3000),
+        {"role": "user", "content": "between"},
+        _tool("b" * 3000),
+        _tool("c" * 3000),
+        _tool("d" * 3000),
+    ]
+    result, session = _run_shorten(messages)
+    assert result is True
+    # Four long tool results: the older half (the first two) are cut.
+    assert messages[0]["content"] == "a" * serve.CUT_KEEP + CUT_SUFFIX
+    assert messages[2]["content"] == "b" * serve.CUT_KEEP + CUT_SUFFIX
+    # The newer half survive intact for a later call.
+    assert messages[3]["content"] == "c" * 3000
+    assert messages[4]["content"] == "d" * 3000
+    assert session.logs == ["context full: cut 2 old tool results"]
+
+
+def test_shorten_three_long_results_cuts_one_and_progresses():
+    messages = [_tool("a" * 3000), _tool("b" * 3000), _tool("c" * 3000)]
+    result, session = _run_shorten(messages)
+    assert result is True
+    # max(1, 3 // 2) == 1: only the oldest is cut on this call.
+    assert messages[0]["content"].endswith(CUT_SUFFIX)
+    assert messages[1]["content"] == "b" * 3000
+    assert messages[2]["content"] == "c" * 3000
+    assert session.logs == ["context full: cut 1 old tool results"]
+    # A second call progresses to the next-oldest long result.
+    result, session = _run_shorten(messages)
+    assert result is True
+    assert messages[1]["content"] == "b" * serve.CUT_KEEP + CUT_SUFFIX
+    assert messages[2]["content"] == "c" * 3000
