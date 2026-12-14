@@ -5,3 +5,6 @@
 __pycache__/
 *.pyc
 runs/
+
+# The example client's working directory (recreated on every run).
+examples/sandbox/
