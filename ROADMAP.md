@@ -23,12 +23,12 @@ small series, and each lands only with its checks green.
       knob — the environment variables and the `serve.py` constants —
       with defaults read from the code. Dec 14, 2026.
 
+- [x] **Example taskbridge client.** `examples/taskbridge_client.py`
+      submits one trivial task to a running harness, and
+      `examples/scripted_solve.py` answers it with a fixed script — no
+      model, no evaluator. `examples/WALKTHROUGH.md` documents the run;
+      a saved transcript is in `examples/example-run.txt`. Dec 14, 2026.
 
-## Next
-
-- [ ] **Example taskbridge client.** A small client under `examples/`
-      that connects to a running harness and submits one trivial task,
-      so the protocol can be tried without a full evaluator.
 
 ## Later
 
