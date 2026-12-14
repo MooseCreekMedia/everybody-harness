@@ -1,0 +1,31 @@
+$ python examples/scripted_solve.py        # terminal 1
+listening on 8765
+
+$ python examples/taskbridge_client.py     # terminal 2
+--> task: Read input.txt in the working directory. Count its lines, words, and unique words, and write the counts to output.txt, one per line, as 'lines: N', 'words: N', and 'unique: N'. Then report what you wrote.
+<-- log: scripted solver: inspecting the working directory
+<-- exec #1: pwd && ls
+--> result #1: {"ok": true, "exit_code": 0, "output": "/home/hatch/workspace/tmp-gh/eh-run/everybody-harness/examples/sandbox\ninput.txt\n", "truncated": false, "timed_out": false}
+<-- log: working directory listing:
+/home/hatch/workspace/tmp-gh/eh-run/everybody-harness/examples/sandbox
+input.txt
+
+<-- read_file #2: input.txt
+--> result #2: {"ok": true, "size": 69, "truncated": false, "content_b64": "dGhlIHF1aWNrIGJyb3duIGZveApqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZwp0aGUgZG9nIGJhcmtzIGF0IHRoZSBmb3gK"}
+<-- write_file #3: output.txt
+--> result #3: {"ok": true, "size": 30}
+<-- exec #4: cat output.txt
+--> result #4: {"ok": true, "exit_code": 0, "output": "lines: 3\nwords: 15\nunique: 10\n", "truncated": false, "timed_out": false}
+<-- done. final message:
+Read input.txt and wrote output.txt (30 bytes), verified by reading it back:
+lines: 3
+words: 15
+unique: 10
+
+client: output.txt matches the counts computed from the fixture
+exit status: 0
+
+$ cat examples/sandbox/output.txt
+lines: 3
+words: 15
+unique: 10
