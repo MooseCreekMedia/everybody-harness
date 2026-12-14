@@ -22,6 +22,8 @@ python serve.py        # serves taskbridge on port 8765 (PORT overrides)
 
 To run it locally against your own Gemini key instead, see [`examples/local-run.md`](examples/local-run.md).
 
+Configuration knobs and their defaults are documented in [`CONFIGURATION.md`](CONFIGURATION.md).
+
 ## How it works
 
 `solve(session)` in `serve.py` implements the entire agent loop:
@@ -43,6 +45,9 @@ Long tool results are also middle-truncated at 20,000 characters (`RESULT_CHARS`
 | `tests/` | Offline unit tests for the pure helpers (`tool`, `clip`) |
 | `examples/` | Walkthroughs, starting with running the harness locally |
 | `ROADMAP.md` | The real backlog: tests, docs, and features, in order |
+| `CONFIGURATION.md` | Every configuration knob with its default, read from the code |
+| `CONTRIBUTING.md` | Setup, the exact CI checks, and PR expectations |
+| `SECURITY.md` | Scope and reporting route \u2014 the harness executes model-issued commands by design |
 
 ## Customizing
 
