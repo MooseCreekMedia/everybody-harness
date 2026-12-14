@@ -19,14 +19,13 @@ small series, and each lands only with its checks green.
       conversation is not mutated), and — with a stub session — that
       trimming keeps the first 1,000 characters (`CUT_KEEP`) of the
       older half of long tool outputs.
+- [x] **Configuration reference.** `CONFIGURATION.md` documents every
+      knob — the environment variables and the `serve.py` constants —
+      with defaults read from the code. Dec 14, 2026.
+
 
 ## Next
 
-- [ ] **Configuration reference.** One table documenting every knob a
-      user can actually turn — `MODEL_NAME`, `REASONING_EFFORT`,
-      `MAX_OUTPUT_TOKENS`, `PORT`, `WRAP_UP_SEC`, `RESULT_CHARS`,
-      `CUT_KEEP`, `RETRY_WAITS`, `MAX_NUDGES` — with defaults read from
-      the code, not from memory.
 - [ ] **Example taskbridge client.** A small client under `examples/`
       that connects to a running harness and submits one trivial task,
       so the protocol can be tried without a full evaluator.
