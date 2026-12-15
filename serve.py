@@ -24,6 +24,7 @@ import json
 import os
 import re
 import time
+from typing import Any
 
 import openai
 import taskbridge
@@ -65,7 +66,7 @@ MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 TRACE_FILE = os.environ.get("HARNESS_TRACE_FILE") or None
 
 
-def trace_event(event, **fields):
+def trace_event(event: str, **fields: Any) -> None:
   """Appends one JSONL record to the trace file, if tracing is enabled.
 
   A trace failure never breaks the run: an unwritable path is silently
@@ -103,7 +104,7 @@ it. When you are done, reply without calling a tool: a short summary of each del
 results."""
 
 
-def tool(name, description, **params):
+def tool(name: str, description: str, **params: str) -> dict:
   """Builds an OpenAI function-tool definition dictionary.
 
   Args:
@@ -144,7 +145,7 @@ TOOLS = [
 ]
 
 
-def clip(text):
+def clip(text: str) -> str:
   """Truncates `text` in the middle if it exceeds `RESULT_CHARS` characters.
 
   Args:
@@ -162,7 +163,7 @@ def clip(text):
   )
 
 
-def marked(messages):
+def marked(messages: list) -> list:
   """Returns the messages a model call sends.
 
   For Claude, this is a copy whose system prompt and newest message carry
@@ -194,7 +195,7 @@ def marked(messages):
   return out
 
 
-async def run_tool(session, fn):
+async def run_tool(session: taskbridge.Session, fn: dict) -> str:
   """Executes a single tool call in the task container and returns its output.
 
   Rewrites `fn["arguments"]` as canonical JSON (or `"{}"` if invalid) so the
@@ -239,7 +240,9 @@ async def run_tool(session, fn):
     return f"error: {type(exc).__name__}: {exc}"
 
 
-async def recover(session, messages, exc, waits, until):
+async def recover(
+    session: taskbridge.Session, messages: list, exc: Exception, waits: Any, until: float
+) -> bool:
   """Handles a failed model call and returns whether to retry.
 
   On a 400 context-overflow error, shortens the oldest tool results. On a rate
@@ -276,7 +279,7 @@ async def recover(session, messages, exc, waits, until):
   return True
 
 
-async def shorten(session, messages):
+async def shorten(session: taskbridge.Session, messages: list) -> bool:
   """Truncates the older half of long tool results to `CUT_KEEP` characters.
 
   Repeated calls truncate progressively newer results. Claude's thinking blocks
@@ -308,7 +311,7 @@ async def shorten(session, messages):
   return True
 
 
-async def solve(session):
+async def solve(session: taskbridge.Session) -> str:
   """Runs the minimal tool-calling loop on `session` until completion.
 
   Args:
