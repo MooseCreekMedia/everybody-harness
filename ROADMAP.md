@@ -22,21 +22,44 @@ small series, and each lands only with its checks green.
 - [x] **Configuration reference.** `CONFIGURATION.md` documents every
       knob — the environment variables and the `serve.py` constants —
       with defaults read from the code. Dec 14, 2026.
-
 - [x] **Example taskbridge client.** `examples/taskbridge_client.py`
       submits one trivial task to a running harness, and
       `examples/scripted_solve.py` answers it with a fixed script — no
       model, no evaluator. `examples/WALKTHROUGH.md` documents the run;
       a saved transcript is in `examples/example-run.txt`. Dec 14, 2026.
+- [x] **Structured run trace.** `serve.py` emits an optional JSONL trace
+      (`run_start`, `tool_call`, `tool_result`, `retry`, `context_trim`,
+      `nudge`, `wrap_up`, `usage`, `final`) to the path named by
+      `HARNESS_TRACE_FILE`, default off; an unwritable path never breaks
+      the run. Covered by unit tests plus a fake-client `solve()` test
+      asserting the full event sequence. Closes issue #3. Dec 15, 2026.
+- [x] **Type annotations on `serve.py`'s public functions**
+      (`tool`, `clip`, `marked`, `trace_event`, `run_tool`, `recover`,
+      `shorten`, `solve`), matching the style `taskbridge.py` already
+      uses. Dec 15, 2026.
 
+## Next
+
+- [ ] **Tests for `run_tool()`.** Evidence (Dec 15, 2026): `tests/`
+      covers `solve()`'s happy path but never calls `run_tool()`
+      directly — its invalid-JSON-arguments rewrite, unknown-tool error,
+      and `TaskError`-to-error-string branches are untested.
+- [ ] **Tests for `recover()`'s remaining branches.** Evidence: the
+      retry branch is now tested, but the 400 context-full branch
+      (delegating to `shorten()`) and the non-retryable-status branch
+      (returns `False`) are not.
 
 ## Later
 
-- [ ] **Structured run trace.** An optional JSONL trace of a run (tool
-      calls, retries, nudges, usage, final message) written next to the
-      task artifacts, behind an environment flag, default off. The
-      session already tracks most of this; the work is emitting it.
-- [ ] **Type annotations on `serve.py`'s public functions**, matching the
-      style `taskbridge.py` already uses.
-
-
+- [ ] **Tests for `taskbridge.py`'s pure helpers.** Evidence:
+      `positive_int`, `time_share`, `mcp_allows`, `_seconds` and
+      `_final` carry the protocol's limit logic and have no tests at
+      all; `tests/` imports only `serve`.
+- [ ] **Import-time trace-flag test.** Evidence: `HARNESS_TRACE_FILE`
+      is read at import time (like `MODEL_NAME`); the tests monkeypatch
+      `serve.TRACE_FILE` instead, so a regression in the env reading
+      itself would pass unnoticed.
+- [ ] **Exercise the examples in CI.** Evidence: `.github/workflows/
+      smoke.yml` compiles only `serve.py` and `taskbridge.py` and runs
+      `tests/`; the scripted example run documented in
+      `examples/WALKTHROUGH.md` is never executed automatically.
