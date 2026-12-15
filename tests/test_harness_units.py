@@ -285,3 +285,90 @@ def test_recover_emits_retry_trace(monkeypatch, tmp_path):
     assert records[0]["event"] == "retry"
     assert records[0]["status"] == 429
     assert records[0]["wait_sec"] == 0
+
+
+# --- solve(): a full run emits the full trace sequence --------------------
+
+
+class _Usage:
+    prompt_tokens = 10
+    completion_tokens = 5
+    prompt_tokens_details = None
+
+
+class _Message:
+    def __init__(self, content, tool_calls=None):
+        self.content = content
+        self.tool_calls = tool_calls
+
+    def model_dump(self, exclude_none=True):
+        out = {"role": "assistant", "content": self.content}
+        if self.tool_calls:
+            out["tool_calls"] = self.tool_calls
+        return out
+
+
+class _Reply:
+    def __init__(self, content, tool_calls=None, finish="stop"):
+        self.usage = _Usage()
+        message = _Message(content, tool_calls)
+        self.choices = [
+            type("C", (), {"message": message, "finish_reason": finish})()
+        ]
+
+
+class SolveSession(StubSession):
+    workdir = "/app"
+    instruction = "do the thing"
+
+    def __init__(self):
+        super().__init__()
+        self.final_message = ""
+        self.usage_calls = []
+
+    def time_left(self):
+        return None
+
+    async def usage(self, model, input_tokens=0, output_tokens=0,
+                    cache_read_tokens=0):
+        self.usage_calls.append((model, input_tokens, output_tokens))
+
+    async def exec(self, command, timeout_sec=120):
+        return {"exit_code": 0, "output": "listed"}
+
+
+def test_solve_emits_full_trace_sequence(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    tool_call = {
+        "id": "1",
+        "type": "function",
+        "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+    }
+    replies = [
+        _Reply(None, tool_calls=[tool_call], finish="tool_calls"),
+        _Reply("done summary"),
+    ]
+
+    async def create(**kwargs):
+        return replies.pop(0)
+
+    fake_client = type(
+        "FakeClient",
+        (),
+        {"chat": type(
+            "Chat", (),
+            {"completions": type("Comp", (), {"create": staticmethod(create)})()},
+        )()},
+    )()
+    monkeypatch.setattr(serve, "client", fake_client)
+    session = SolveSession()
+    result = asyncio.run(serve.solve(session))
+    assert result == "done summary"
+    events = [r["event"] for r in _trace_lines(target)]
+    assert events == [
+        "run_start", "usage", "tool_call", "tool_result", "usage", "final",
+    ]
+    records = _trace_lines(target)
+    assert records[2]["tool"] == "bash"
+    assert records[-1]["final_message"] == "done summary"
