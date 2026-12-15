@@ -13,6 +13,7 @@ builds its API client at import time; the evaluator supplies real values.)
 """
 
 import asyncio
+import json
 
 import serve
 
@@ -214,3 +215,73 @@ def test_shorten_three_long_results_cuts_one_and_progresses():
     assert result is True
     assert messages[1]["content"] == "b" * serve.CUT_KEEP + CUT_SUFFIX
     assert messages[2]["content"] == "c" * 3000
+
+
+# --- trace_event(): the optional structured run trace --------------------
+
+
+def _trace_lines(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_trace_event_writes_nothing_when_disabled(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", None)
+    serve.trace_event("run_start", model="m")
+    assert not target.exists()
+
+
+def test_trace_event_appends_jsonl_records(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    serve.trace_event("run_start", model="m", workdir="/app")
+    serve.trace_event("tool_call", tool="bash", arguments="ls")
+    records = _trace_lines(target)
+    assert [r["event"] for r in records] == ["run_start", "tool_call"]
+    assert records[0]["model"] == "m"
+    assert records[0]["workdir"] == "/app"
+    assert records[1]["tool"] == "bash"
+    # Every record carries a numeric timestamp.
+    assert all(isinstance(r["time"], float) for r in records)
+
+
+def test_trace_event_unwritable_path_is_silently_ignored(monkeypatch, tmp_path):
+    # A missing parent directory makes open() raise OSError; the run must
+    # not break, exactly as if tracing were off.
+    monkeypatch.setattr(serve, "TRACE_FILE", str(tmp_path / "nope" / "t.jsonl"))
+    serve.trace_event("run_start", model="m")  # must not raise
+
+
+def test_shorten_emits_context_trim_trace(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    messages = [_tool("a" * 3000), _tool("b" * 3000)]
+    result, _session = _run_shorten(messages)
+    assert result is True
+    records = _trace_lines(target)
+    assert records[0]["event"] == "context_trim"
+    assert records[0]["cut"] == 1
+
+
+class _ApiError(Exception):
+    status_code = 429
+
+
+class RetrySession(StubSession):
+    def time_left(self):
+        return None
+
+
+def test_recover_emits_retry_trace(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    session = RetrySession()
+    # A zero wait keeps the test instant; recover() sleeps for real.
+    result = asyncio.run(
+        serve.recover(session, [], _ApiError("slow down"), iter([0]), 240)
+    )
+    assert result is True
+    records = _trace_lines(target)
+    assert records[0]["event"] == "retry"
+    assert records[0]["status"] == 429
+    assert records[0]["wait_sec"] == 0
