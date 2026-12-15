@@ -23,6 +23,7 @@ import asyncio
 import json
 import os
 import re
+import time
 
 import openai
 import taskbridge
@@ -56,6 +57,32 @@ CUT_KEEP = 1000  # characters a tool result keeps once the context is full
 MAX_NUDGES = 3
 # lower it for a small context window
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
+# Optional structured run trace: when HARNESS_TRACE_FILE names a path, one
+# JSON object per event (run start, tool calls and results, retries, context
+# trims, nudges, per-call usage, the final message) is appended to that file
+# as JSON Lines. Unset (the default), nothing is written. Point it next to
+# the task artifacts, e.g. artifacts/run-trace.jsonl.
+TRACE_FILE = os.environ.get("HARNESS_TRACE_FILE") or None
+
+
+def trace_event(event, **fields):
+  """Appends one JSONL record to the trace file, if tracing is enabled.
+
+  A trace failure never breaks the run: an unwritable path is silently
+  ignored, exactly as if tracing were off.
+
+  Args:
+    event: Event name (e.g. `tool_call`).
+    **fields: JSON-serializable event fields.
+  """
+  if not TRACE_FILE:
+    return
+  record = {"event": event, "time": time.time(), **fields}
+  try:
+    with open(TRACE_FILE, "a", encoding="utf-8") as fh:
+      fh.write(json.dumps(record) + "\n")
+  except OSError:
+    pass
 # Claude caches a prompt prefix only when marked with cache_control. Each call
 # marks the system prompt and the latest message (using 2 of Claude's 4 cache
 # breakpoints) so each turn reads the prior conversation from cache. Other
@@ -244,6 +271,7 @@ async def recover(session, messages, exc, waits, until):
   await session.log(
       f"model call failed ({str(exc)[:200]}); again in {wait:.0f} s"
   )
+  trace_event("retry", status=status, wait_sec=wait, error=str(exc)[:200])
   await asyncio.sleep(wait)
   return True
 
@@ -276,6 +304,7 @@ async def shorten(session, messages):
         + "\n[... cut to save context; run the tool again if needed]"
     )
   await session.log(f"context full: cut {len(cut)} old tool results")
+  trace_event("context_trim", cut=len(cut))
   return True
 
 
@@ -288,6 +317,7 @@ async def solve(session):
   Returns:
     The final summary message from the model.
   """
+  trace_event("run_start", model=MODEL, workdir=session.workdir)
   messages = [
       {"role": "system", "content": SYSTEM.format(workdir=session.workdir)},
       {"role": "user", "content": session.instruction},
@@ -299,6 +329,7 @@ async def solve(session):
     wrap_up = left is not None and left < WRAP_UP_SEC
     if wrap_up and messages[-1:] != [WRAP_UP]:  # asked once, also on a retry
       messages.append(dict(WRAP_UP))
+      trace_event("wrap_up", seconds_left=left)
     try:  # a call still running when the wrap-up starts is stopped
       reply = await asyncio.wait_for(
           client.chat.completions.create(
@@ -326,6 +357,13 @@ async def solve(session):
           reply.usage.completion_tokens,
           getattr(details, "cached_tokens", 0) or 0,
       )
+      trace_event(
+          "usage",
+          model=MODEL,
+          input_tokens=reply.usage.prompt_tokens,
+          output_tokens=reply.usage.completion_tokens,
+          cache_read_tokens=getattr(details, "cached_tokens", 0) or 0,
+      )
     message, cut = (
         reply.choices[0].message,
         reply.choices[0].finish_reason == "length",
@@ -340,8 +378,14 @@ async def solve(session):
     turn = message.model_dump(exclude_none=True)
     if wrap_up or not message.tool_calls:
       if wrap_up or (message.content and not cut) or nudges == MAX_NUDGES:
+        trace_event(
+            "final",
+            chars=len(session.final_message),
+            final_message=session.final_message,
+        )
         return session.final_message
       nudges, head = nudges + 1, text
+      trace_event("nudge", count=nudges, reason="length" if cut else "empty")
       if message.content:  # cut off at the output limit
         messages.append(turn)
       messages.append({
@@ -359,7 +403,15 @@ async def solve(session):
       await session.log(
           f"{call['function']['name']} {call['function']['arguments'][:200]}"
       )
+      trace_event(
+          "tool_call",
+          tool=call["function"]["name"],
+          arguments=call["function"]["arguments"][:200],
+      )
       content = await run_tool(session, call["function"])
+      trace_event(
+          "tool_result", tool=call["function"]["name"], chars=len(content)
+      )
       messages.append(
           {"role": "tool", "tool_call_id": call["id"], "content": content}
       )
