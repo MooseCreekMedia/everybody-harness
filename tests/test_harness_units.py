@@ -372,3 +372,73 @@ def test_solve_emits_full_trace_sequence(monkeypatch, tmp_path):
     records = _trace_lines(target)
     assert records[2]["tool"] == "bash"
     assert records[-1]["final_message"] == "done summary"
+
+
+# --- run_tool(): argument handling and error branches ---------------------
+
+
+class ToolSession(StubSession):
+    async def exec(self, command, timeout_sec=120):
+        return {"exit_code": 0, "output": f"ran {command}"}
+
+    async def read_file(self, path):
+        return b"file body"
+
+    async def write_file(self, path, data, append=False):
+        return len(data)
+
+
+def _fn(name, arguments):
+    return {"name": name, "arguments": arguments}
+
+
+def test_run_tool_bash_returns_exit_code_and_output():
+    fn = _fn("bash", '{"command": "ls"}')
+    out = asyncio.run(serve.run_tool(ToolSession(), fn))
+    assert out == "exit code 0\nran ls"
+    # Valid arguments are rewritten as canonical JSON.
+    assert fn["arguments"] == '{"command": "ls"}'
+
+
+def test_run_tool_invalid_json_arguments_are_rewritten():
+    fn = _fn("bash", "not json")
+    out = asyncio.run(serve.run_tool(ToolSession(), fn))
+    assert out.startswith("error: the arguments are not a JSON object")
+    assert fn["arguments"] == "{}"
+
+
+def test_run_tool_non_object_arguments_are_rewritten():
+    fn = _fn("bash", "[1, 2]")
+    out = asyncio.run(serve.run_tool(ToolSession(), fn))
+    assert out.startswith("error: the arguments are not a JSON object")
+    assert fn["arguments"] == "{}"
+
+
+def test_run_tool_unknown_tool_name():
+    out = asyncio.run(serve.run_tool(ToolSession(), _fn("nope", "{}")))
+    assert out == "error: there is no tool named nope"
+
+
+def test_run_tool_read_and_write():
+    out = asyncio.run(
+        serve.run_tool(ToolSession(), _fn("read_file", '{"path": "a.txt"}'))
+    )
+    assert out == "file body"
+    out = asyncio.run(
+        serve.run_tool(
+            ToolSession(),
+            _fn("write_file", '{"path": "b.txt", "content": "hello"}'),
+        )
+    )
+    assert out == "wrote 5 bytes to b.txt"
+
+
+def test_run_tool_task_error_becomes_error_string():
+    class FailingSession(ToolSession):
+        async def exec(self, command, timeout_sec=120):
+            raise serve.taskbridge.TaskError("container refused")
+
+    out = asyncio.run(
+        serve.run_tool(FailingSession(), _fn("bash", '{"command": "ls"}'))
+    )
+    assert out == "error: TaskError: container refused"
