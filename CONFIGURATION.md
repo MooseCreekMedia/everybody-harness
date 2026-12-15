@@ -15,6 +15,7 @@ changed by editing the file.
 | `REASONING_EFFORT` | `max` for model names containing `claude`, `glm`, `gpt-6`, or `deepseek-v4`; `high` otherwise | Reasoning effort sent with each call. Set it to override the per-model default (Gemini refuses `max`). |
 | `MAX_OUTPUT_TOKENS` | `32000` | Cap on each model call's output. Lower it for a small context window. |
 | `PORT` | `8765` | TCP port the taskbridge server listens on. |
+| `HARNESS_TRACE_FILE` | — (unset: tracing off) | Path of the structured run trace. When set, `serve.py` appends one JSON Lines record per event — `run_start`, `tool_call`, `tool_result`, `retry`, `context_trim`, `nudge`, `wrap_up`, `usage`, `final` — each with a `time` timestamp. Point it next to the task artifacts, e.g. `artifacts/run-trace.jsonl`. An unwritable path is silently ignored and never breaks the run. |
 
 ## Constants in `serve.py`
 
