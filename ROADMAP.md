@@ -38,16 +38,12 @@ small series, and each lands only with its checks green.
       `shorten`, `solve`), matching the style `taskbridge.py` already
       uses. Dec 15, 2026.
 
-## Next
-
-- [ ] **Tests for `run_tool()`.** Evidence (Dec 15, 2026): `tests/`
-      covers `solve()`'s happy path but never calls `run_tool()`
-      directly — its invalid-JSON-arguments rewrite, unknown-tool error,
-      and `TaskError`-to-error-string branches are untested.
-- [ ] **Tests for `recover()`'s remaining branches.** Evidence: the
-      retry branch is now tested, but the 400 context-full branch
-      (delegating to `shorten()`) and the non-retryable-status branch
-      (returns `False`) are not.
+- [x] **Tests for `run_tool()` and `recover()`'s remaining
+      branches.** `run_tool()`: canonical-JSON rewrite, invalid and
+      non-object arguments, unknown tool, read/write, `TaskError` as an
+      error string. `recover()`: 400 context-full delegating to
+      `shorten()`, non-retryable status, plain 400, exhausted waits.
+      Dec 15, 2026.
 
 ## Later
 
