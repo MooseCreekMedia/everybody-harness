@@ -442,3 +442,43 @@ def test_run_tool_task_error_becomes_error_string():
         serve.run_tool(FailingSession(), _fn("bash", '{"command": "ls"}'))
     )
     assert out == "error: TaskError: container refused"
+
+
+# --- recover(): the branches the retry test does not reach -----------------
+
+
+class _StatusError(Exception):
+    def __init__(self, message, status_code):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def test_recover_context_full_delegates_to_shorten():
+    session = RetrySession()
+    messages = [_tool("a" * 3000)]
+    exc = _StatusError("context length exceeded for this model", 400)
+    result = asyncio.run(serve.recover(session, messages, exc, iter([0]), 240))
+    assert result is True
+    # shorten() ran in place: the long tool result was cut to CUT_KEEP.
+    assert messages[0]["content"].startswith("a" * serve.CUT_KEEP)
+
+
+def test_recover_non_retryable_status_returns_false():
+    session = RetrySession()
+    exc = _StatusError("unauthorized", 401)
+    result = asyncio.run(serve.recover(session, [], exc, iter([0]), 240))
+    assert result is False
+
+
+def test_recover_400_without_context_wording_returns_false():
+    session = RetrySession()
+    exc = _StatusError("bad request: unknown field", 400)
+    result = asyncio.run(serve.recover(session, [], exc, iter([0]), 240))
+    assert result is False
+
+
+def test_recover_exhausted_waits_returns_false():
+    session = RetrySession()
+    exc = _StatusError("slow down", 429)
+    result = asyncio.run(serve.recover(session, [], exc, iter([]), 240))
+    assert result is False
