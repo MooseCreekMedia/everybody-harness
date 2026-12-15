@@ -5,7 +5,7 @@
 
 **A minimal agent harness for model evaluation.** It runs a model against a task inside a container: the model gets the task and three tools — `bash`, `read_file`, and `write_file` — and keeps working until it replies without calling a tool. That reply is the result.
 
-This is the harness we use in our own evaluation work: a small agent loop (373 lines in `serve.py`) on a self-contained serve protocol (`taskbridge.py`), with the unglamorous parts handled — deadline wrap-up, retry with backoff, context trimming, and per-call usage reporting. CI compiles and imports both modules and runs the unit tests on every push.
+This is the harness we use in our own evaluation work: a small agent loop (428 lines in `serve.py`) on a self-contained serve protocol (`taskbridge.py`), with the unglamorous parts handled — deadline wrap-up, retry with backoff, context trimming, and per-call usage reporting. An optional structured run trace (JSON Lines, off by default) can be written next to the task artifacts by setting `HARNESS_TRACE_FILE` — see `CONFIGURATION.md`. CI compiles and imports both modules and runs the unit tests on every push.
 
 **Status:** research tooling in active use, not a polished library. It works and we rely on it, but it has rough edges and comes with no support.
 
