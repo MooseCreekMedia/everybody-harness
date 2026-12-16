@@ -45,17 +45,40 @@ small series, and each lands only with its checks green.
       `shorten()`, non-retryable status, plain 400, exhausted waits.
       Dec 15, 2026.
 
-## Later
-
-- [ ] **Tests for `taskbridge.py`'s pure helpers.** Evidence:
+- [x] **Tests for `taskbridge.py`'s pure helpers.** Evidence:
       `positive_int`, `time_share`, `mcp_allows`, `_seconds` and
-      `_final` carry the protocol's limit logic and have no tests at
-      all; `tests/` imports only `serve`.
-- [ ] **Import-time trace-flag test.** Evidence: `HARNESS_TRACE_FILE`
+      `_final` carry the protocol's limit logic and had no tests at
+      all; `tests/` imported only `serve`. Now
+      `tests/test_taskbridge_units.py`, 32 tests, also covering
+      `_frame` and `_text`. Dec 16, 2026.
+- [x] **Import-time trace-flag test.** Evidence: `HARNESS_TRACE_FILE`
       is read at import time (like `MODEL_NAME`); the tests monkeypatch
       `serve.TRACE_FILE` instead, so a regression in the env reading
-      itself would pass unnoticed.
-- [ ] **Exercise the examples in CI.** Evidence: `.github/workflows/
-      smoke.yml` compiles only `serve.py` and `taskbridge.py` and runs
+      itself would pass unnoticed. Two tests now import `serve` in a
+      fresh interpreter, with the variable set and unset. Dec 16, 2026.
+- [x] **Exercise the examples in CI.** Evidence: `.github/workflows/
+      smoke.yml` compiled only `serve.py` and `taskbridge.py` and ran
       `tests/`; the scripted example run documented in
-      `examples/WALKTHROUGH.md` is never executed automatically.
+      `examples/WALKTHROUGH.md` was never executed automatically. CI
+      now starts the scripted solver, waits for port 8765, and runs
+      `taskbridge_client.py`, which fails unless the solver's
+      `output.txt` matches the counts recomputed from the fixture.
+      README and CONTRIBUTING updated to describe the checks as they
+      are now. Dec 16, 2026.
+- [x] **Tests for `mcp_target()` and `_fields()`.** Evidence: both
+      are pure helpers with real branches — `mcp_target()` builds the
+      destination MCP URL and raises `TaskError` when the server URL
+      already has a query; `_fields()` parses relay header lines and
+      raises `BadRequest` on folded lines, bad token names, and control
+      characters — and neither had any test (no reference in `tests/`).
+      Now 13 tests in `tests/test_taskbridge_units.py`. Dec 16, 2026.
+- [x] **Tests for `Session`'s request validation.** Evidence:
+      `Session.exec` / `read_file` / `write_file` validate arguments
+      through `_text`, `_seconds`, and `positive_int` before sending a
+      frame, but the only coverage was the helpers in isolation; a
+      malformed call (e.g. an empty command, a negative timeout) had no
+      test proving the frame is never sent. Now 8 tests against a stub
+      session (no websocket) that records frames: malformed calls raise
+      `TaskError` with zero frames sent. Dec 16, 2026.
+
+## Later
