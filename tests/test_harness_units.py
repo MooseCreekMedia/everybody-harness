@@ -482,3 +482,47 @@ def test_recover_exhausted_waits_returns_false():
     exc = _StatusError("slow down", 429)
     result = asyncio.run(serve.recover(session, [], exc, iter([]), 240))
     assert result is False
+
+
+# --- import-time HARNESS_TRACE_FILE --------------------------------------
+#
+# serve.py reads HARNESS_TRACE_FILE at import time (like MODEL_NAME), so
+# the tests monkeypatch serve.TRACE_FILE instead — a regression in the env
+# reading itself would pass unnoticed. These tests import serve in a fresh
+# interpreter to check the env reading directly.
+
+
+def _trace_flag_in_fresh_interpreter(env_overrides):
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ)
+    env.update(
+        {
+            "MODEL_NAME": "smoke-test",
+            "OPENAI_API_KEY": "smoke-test",
+        }
+    )
+    env.update(env_overrides)
+    proc = subprocess.run(
+        [sys.executable, "-c", "import serve; print(repr(serve.TRACE_FILE))"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.strip()
+
+
+def test_trace_file_env_is_read_at_import_time(tmp_path):
+    trace_path = tmp_path / "run.jsonl"
+    assert _trace_flag_in_fresh_interpreter(
+        {"HARNESS_TRACE_FILE": str(trace_path)}
+    ) == repr(str(trace_path))
+
+
+def test_trace_file_defaults_to_none_when_env_unset(monkeypatch):
+    monkeypatch.delenv("HARNESS_TRACE_FILE", raising=False)
+    assert _trace_flag_in_fresh_interpreter({}) == "None"
