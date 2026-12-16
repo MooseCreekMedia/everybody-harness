@@ -12,12 +12,16 @@ pip install -r requirements.txt pytest
 ## Checks
 
 CI (`.github/workflows/smoke.yml`) installs the pinned dependencies,
-compiles both modules, imports them, and runs the unit tests on every
-push and pull request. Run the same checks locally before opening a PR:
+compiles both modules, imports them, runs the unit tests, and runs the
+scripted example end to end on every push and pull request. Run the same
+checks locally before opening a PR:
 
 ```bash
 python -m py_compile serve.py taskbridge.py
 MODEL_NAME=smoke-test OPENAI_API_KEY=dummy python -m pytest tests/ -q
+python examples/scripted_solve.py & SOLVER_PID=$!
+python examples/taskbridge_client.py
+kill $SOLVER_PID
 ```
 
 (The environment values are dummies: `serve.py` reads `MODEL_NAME` and
