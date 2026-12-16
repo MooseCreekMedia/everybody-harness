@@ -13,6 +13,9 @@ Unlike serve.py, taskbridge.py reads nothing from the environment at
 import time, so no dummy credentials are needed for these tests.
 """
 
+import asyncio
+import base64
+import itertools
 import json
 
 import pytest
@@ -254,3 +257,192 @@ def test_mcp_allows_empty_server_list_and_empty_url():
     assert not taskbridge.mcp_allows(
         "https://mcp.example.com/sse", [{"url": ""}]
     )
+
+
+# --- mcp_target() ------------------------------------------------------
+
+
+def test_mcp_target_unchanged_without_tail_or_query():
+    url = "https://mcp.example.com/sse"
+    assert taskbridge.mcp_target(url, "", "") == url
+
+
+def test_mcp_target_appends_tail():
+    assert taskbridge.mcp_target(
+        "https://mcp.example.com/sse", "tools/list", ""
+    ) == "https://mcp.example.com/sse/tools/list"
+
+
+def test_mcp_target_strips_trailing_slash_before_tail():
+    assert taskbridge.mcp_target(
+        "https://mcp.example.com/sse/", "tools", ""
+    ) == "https://mcp.example.com/sse/tools"
+
+
+def test_mcp_target_attaches_query():
+    assert taskbridge.mcp_target(
+        "https://mcp.example.com/sse", "", "token=abc"
+    ) == "https://mcp.example.com/sse?token=abc"
+
+
+def test_mcp_target_tail_and_query_together():
+    assert taskbridge.mcp_target(
+        "https://mcp.example.com/sse", "tools", "token=abc"
+    ) == "https://mcp.example.com/sse/tools?token=abc"
+
+
+def test_mcp_target_keeps_port_and_path():
+    assert taskbridge.mcp_target(
+        "http://127.0.0.1:9000/mcp", "call", ""
+    ) == "http://127.0.0.1:9000/mcp/call"
+
+
+def test_mcp_target_rejects_adding_to_a_url_with_its_own_query():
+    url = "https://mcp.example.com/sse?token=abc"
+    with pytest.raises(TaskError):
+        taskbridge.mcp_target(url, "tools", "")
+    with pytest.raises(TaskError):
+        taskbridge.mcp_target(url, "", "other=1")
+    # But the URL itself, unchanged, is fine.
+    assert taskbridge.mcp_target(url, "", "") == url
+
+
+# --- _fields() ---------------------------------------------------------
+
+
+def test_fields_parses_name_value_pairs():
+    assert taskbridge._fields(
+        ["Content-Type: application/json", "X-Custom:  spaced  "]
+    ) == [("Content-Type", "application/json"), ("X-Custom", "spaced")]
+
+
+def test_fields_empty_list_and_colons_in_value():
+    assert taskbridge._fields([]) == []
+    assert taskbridge._fields(["X-Time: 12:30:00"]) == [("X-Time", "12:30:00")]
+
+
+def test_fields_rejects_line_without_colon():
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        taskbridge._fields(["Content-Type application/json"])
+    assert excinfo.value.status == 400
+
+
+def test_fields_rejects_folded_line():
+    # A line starting with a space is a folded continuation, not a header.
+    with pytest.raises(taskbridge.BadRequest):
+        taskbridge._fields([" continued-value"])
+
+
+def test_fields_rejects_invalid_token_name():
+    with pytest.raises(taskbridge.BadRequest):
+        taskbridge._fields(["Bad Name: x"])
+    with pytest.raises(taskbridge.BadRequest):
+        taskbridge._fields([": x"])
+
+
+def test_fields_rejects_control_characters_in_value():
+    with pytest.raises(taskbridge.BadRequest):
+        taskbridge._fields(["X-Bad: a\x01b"])
+    with pytest.raises(taskbridge.BadRequest):
+        taskbridge._fields(["X-Bad: a\x7fb"])
+
+
+# --- Session request validation ------------------------------------------
+#
+# exec / read_file / write_file validate their arguments through _text,
+# _seconds, and positive_int before any frame is sent. These tests drive a
+# stub session (no websocket) that records every frame it would send and
+# answers with a canned result, proving a malformed call never reaches
+# the wire.
+
+
+class _StubSession(taskbridge.Session):
+    """A Session with no websocket: records frames, answers them itself."""
+
+    def __init__(self):
+        # Bypass Session.__init__ (needs a websocket and a task dict).
+        self.cancelled = asyncio.Event()
+        self._ids = itertools.count(1)
+        self._waiting: dict = {}
+        self._lock = asyncio.Lock()
+        self.sent_frames: list[str] = []
+        self.result: dict = {"ok": True}
+
+    async def _send(self, frame: str) -> None:
+        self.sent_frames.append(frame)
+        rid = json.loads(frame)["id"]
+        self._waiting[rid].set_result(self.result)
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+async def _exec(session, *args, **kwargs):
+    return await session.exec(*args, **kwargs)
+
+
+def test_session_exec_rejects_empty_command_without_sending():
+    session = _StubSession()
+    with pytest.raises(TaskError):
+        _run(_exec(session, ""))
+    assert session.sent_frames == []
+
+
+def test_session_exec_rejects_nul_command_without_sending():
+    session = _StubSession()
+    with pytest.raises(TaskError):
+        _run(_exec(session, "ls\x00"))
+    assert session.sent_frames == []
+
+
+def test_session_exec_rejects_bad_timeout_without_sending():
+    session = _StubSession()
+    with pytest.raises(TaskError):
+        _run(_exec(session, "ls", timeout_sec="soon"))
+    assert session.sent_frames == []
+
+
+def test_session_exec_clamps_timeout_and_sends_it():
+    session = _StubSession()
+    _run(_exec(session, "ls", timeout_sec=0))
+    assert len(session.sent_frames) == 1
+    frame = json.loads(session.sent_frames[0])
+    assert frame["type"] == "exec"
+    assert frame["command"] == "ls"
+    assert frame["timeout_sec"] == 1
+
+
+def test_session_read_file_rejects_empty_path_without_sending():
+    session = _StubSession()
+    with pytest.raises(TaskError):
+        _run(session.read_file(""))
+    assert session.sent_frames == []
+
+
+def test_session_read_file_decodes_canned_result():
+    session = _StubSession()
+    session.result = {
+        "ok": True,
+        "content_b64": base64.b64encode(b"hello").decode(),
+        "size": 5,
+        "truncated": False,
+    }
+    assert _run(session.read_file("input.txt")) == b"hello"
+    assert len(session.sent_frames) == 1
+
+
+def test_session_write_file_rejects_bad_path_and_data_without_sending():
+    session = _StubSession()
+    with pytest.raises(TaskError):
+        _run(session.write_file("", b"data"))
+    with pytest.raises(TaskError):
+        _run(session.write_file("out.txt", 42))
+    assert session.sent_frames == []
+
+
+def test_session_write_file_returns_reported_size():
+    session = _StubSession()
+    session.result = {"ok": True, "size": 4}
+    assert _run(session.write_file("out.txt", b"data")) == 4
+    assert len(session.sent_frames) == 1
