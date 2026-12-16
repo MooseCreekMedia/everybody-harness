@@ -34,3 +34,18 @@ jobs:
           MODEL_NAME: smoke-test
           OPENAI_API_KEY: smoke-test
         run: python -m pytest tests/ -q
+
+      # The scripted walkthrough in examples/WALKTHROUGH.md is the only
+      # end-to-end exercise of the taskbridge protocol in the repo; run it
+      # here so a protocol regression fails CI instead of waiting for a
+      # human to try the walkthrough. The solver needs no model or key.
+      - name: Scripted example run (taskbridge protocol end to end)
+        run: |
+          python examples/scripted_solve.py &
+          SOLVER_PID=$!
+          trap "kill $SOLVER_PID" EXIT
+          for i in $(seq 1 30); do
+            python -c "import socket; socket.create_connection(('127.0.0.1', 8765), timeout=1)" 2>/dev/null && break
+            sleep 1
+          done
+          python examples/taskbridge_client.py
