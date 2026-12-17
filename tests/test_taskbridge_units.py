@@ -502,3 +502,60 @@ def test_messages_sse_block_without_data_skipped():
 def test_messages_empty_and_whitespace_body():
     assert taskbridge.MCPClient.messages("") == []
     assert taskbridge.MCPClient.messages("  \n\n ") == []
+
+
+# --- _chunked() ----------------------------------------------------------
+#
+# The Relay's chunked-transfer reader: chunk sizes, extensions, trailers,
+# and the malformed-framing rejections. Fed through a real StreamReader.
+
+
+async def _chunked_bytes(data: bytes) -> bytes:
+    # The reader must be created inside the running loop: asyncio.run()
+    # closes the thread's loop, so a reader built in the test body has
+    # no loop to attach to.
+    reader = asyncio.StreamReader()
+    reader.feed_data(data)
+    reader.feed_eof()
+    return await taskbridge._chunked(reader)
+
+
+def test_chunked_multi_chunk_with_extension_and_trailer():
+    data = b"5;ext=1\r\nhello\r\n3\r\nbye\r\n0\r\nX-Trailer: v\r\n\r\n"
+    assert _run(_chunked_bytes(data)) == b"hellobye"
+
+
+def test_chunked_empty_body():
+    assert _run(_chunked_bytes(b"0\r\n\r\n")) == b""
+
+
+def test_chunked_rejects_malformed_chunk_size_line():
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        _run(_chunked_bytes(b"zz\r\nhello\r\n0\r\n\r\n"))
+    assert excinfo.value.status == 400
+
+
+def test_chunked_rejects_data_not_ending_in_crlf():
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        _run(_chunked_bytes(b"5\r\nhelloXX\r\n0\r\n\r\n"))
+    assert excinfo.value.status == 400
+
+
+def test_chunked_rejects_malformed_trailer():
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        _run(_chunked_bytes(b"1\r\nx\r\n0\r\nNot-A-Header\r\n\r\n"))
+    assert excinfo.value.status == 400
+
+
+def test_chunked_rejects_too_many_trailers():
+    trailers = b"".join(b"X-T: v\r\n" for _ in range(101))
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        _run(_chunked_bytes(b"0\r\n" + trailers + b"\r\n"))
+    assert excinfo.value.status == 400
+
+
+def test_chunked_rejects_body_over_max(monkeypatch):
+    monkeypatch.setattr(taskbridge, "MAX_BODY", 10)
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        _run(_chunked_bytes(b"14\r\n" + b"x" * 20 + b"\r\n"))
+    assert excinfo.value.status == 413
