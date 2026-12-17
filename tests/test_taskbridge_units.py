@@ -772,3 +772,69 @@ def test_session_http_returns_decoded_reply_and_uppercases_method():
     frame = json.loads(session.sent_frames[0])
     assert frame["method"] == "GET"
     assert frame["url"] == "https://mcp.example.com/sse"
+
+
+# --- Session.usage() and Session.log() -----------------------------------
+#
+# Every model call reports usage and every retry logs through these two
+# senders, but no test asserted the frame they send — including log()'s
+# 20,000-character cap and usage()'s clamping of negative counts to zero.
+# A real Session over a recording fake websocket, no evaluator involved.
+
+
+class _RecordingWs:
+    """A websocket stand-in that records every frame sent to it."""
+
+    def __init__(self):
+        self.sent: list[str] = []
+
+    async def send(self, frame: str) -> None:
+        self.sent.append(frame)
+
+
+def _live_session():
+    ws = _RecordingWs()
+    session = taskbridge.Session(ws, {"instruction": "do it"})
+    return ws, session
+
+
+def test_session_log_sends_log_frame():
+    ws, session = _live_session()
+    _run(session.log("working on it"))
+    assert [json.loads(f) for f in ws.sent] == [
+        {"type": "log", "text": "working on it"}
+    ]
+
+
+def test_session_log_truncates_at_20000_chars():
+    ws, session = _live_session()
+    _run(session.log("x" * 20001))
+    assert len(json.loads(ws.sent[0])["text"]) == 20000
+
+
+def test_session_usage_sends_token_counts():
+    ws, session = _live_session()
+    _run(session.usage("gpt-x", 100, 50, 30))
+    assert [json.loads(f) for f in ws.sent] == [
+        {
+            "type": "usage",
+            "model": "gpt-x",
+            "input_tokens": 100,
+            "output_tokens": 50,
+            "cache_read_tokens": 30,
+        }
+    ]
+
+
+def test_session_usage_defaults_and_clamps_negatives_to_zero():
+    ws, session = _live_session()
+    _run(session.usage("gpt-x", -5, -1))
+    assert [json.loads(f) for f in ws.sent] == [
+        {
+            "type": "usage",
+            "model": "gpt-x",
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0,
+        }
+    ]
