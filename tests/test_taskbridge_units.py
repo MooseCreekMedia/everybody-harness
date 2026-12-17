@@ -559,3 +559,54 @@ def test_chunked_rejects_body_over_max(monkeypatch):
     with pytest.raises(taskbridge.BadRequest) as excinfo:
         _run(_chunked_bytes(b"14\r\n" + b"x" * 20 + b"\r\n"))
     assert excinfo.value.status == 413
+
+
+# --- lines() -------------------------------------------------------------
+#
+# run_process streams subprocess output through this async generator,
+# which skips oversized lines and yields a trailing partial line. Neither
+# behavior had a test; the reader, like _chunked's, is built inside the
+# running loop.
+
+
+async def _collect_lines(chunks, max_line=taskbridge.MAX_LINE):
+    reader = asyncio.StreamReader()
+    for chunk in chunks:
+        reader.feed_data(chunk)
+    reader.feed_eof()
+    return [line async for line in taskbridge.lines(reader, max_line)]
+
+
+def test_lines_yields_lines_without_newlines():
+    assert _run(_collect_lines([b"one\ntwo\nthree\n"])) == [
+        b"one",
+        b"two",
+        b"three",
+    ]
+
+
+def test_lines_splits_across_chunks():
+    assert _run(_collect_lines([b"on", b"e\ntw", b"o\n"])) == [
+        b"one",
+        b"two",
+    ]
+
+
+def test_lines_skips_oversized_line_and_resumes():
+    assert _run(_collect_lines([b"ok\ntoolongline\nfine\n"], max_line=5)) == [
+        b"ok",
+        b"fine",
+    ]
+
+
+def test_lines_line_exactly_at_max_is_kept():
+    assert _run(_collect_lines([b"12345\n"], max_line=5)) == [b"12345"]
+
+
+def test_lines_yields_trailing_partial_line():
+    assert _run(_collect_lines([b"done\npartial"])) == [b"done", b"partial"]
+
+
+def test_lines_empty_stream_yields_nothing():
+    assert _run(_collect_lines([b""])) == []
+    assert _run(_collect_lines([])) == []
