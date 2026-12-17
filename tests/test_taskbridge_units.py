@@ -1116,3 +1116,76 @@ def test_mcp_list_tools_paginates_and_normalizes():
     assert tools[1]["inputSchema"] == {}
     assert tools[2]["inputSchema"] == {}
     assert client.session.calls[1]["body"]["params"] == {"cursor": "page2"}
+
+
+# --- Session.__init__ construction ---------------------------------------
+#
+# The constructor parses the deadline from limits.agent_timeout_sec and
+# filters mcp_servers to dicts, but every earlier test bypassed it with a
+# stub — a non-numeric budget or a malformed server entry had no test
+# proving it degrades to "no deadline" / "dropped".
+
+
+def test_session_init_sets_deadline_from_numeric_budget():
+    session = taskbridge.Session(
+        None, {"instruction": "do it", "limits": {"agent_timeout_sec": 600}}
+    )
+    left = session.time_left()
+    assert left is not None and 590 < left <= 600
+
+
+def test_session_init_no_deadline_without_numeric_budget():
+    for limits in (None, {}, {"agent_timeout_sec": "600"},
+                   {"agent_timeout_sec": 0}, {"agent_timeout_sec": -30}):
+        session = taskbridge.Session(
+            None, {"instruction": "do it", "limits": limits}
+        )
+        assert session.deadline is None
+        assert session.time_left() is None
+
+
+def test_session_init_non_dict_limits_become_empty():
+    session = taskbridge.Session(
+        None, {"instruction": "do it", "limits": ["not", "a", "dict"]}
+    )
+    assert session.limits == {}
+
+
+def test_session_init_filters_mcp_servers_to_dicts():
+    session = taskbridge.Session(
+        None,
+        {
+            "instruction": "do it",
+            "mcp_servers": [
+                {"url": "https://mcp.example.com/sse"},
+                "not-a-dict",
+                None,
+                {"url": "https://other.example.com/mcp"},
+            ],
+        },
+    )
+    assert session.mcp_servers == [
+        {"url": "https://mcp.example.com/sse"},
+        {"url": "https://other.example.com/mcp"},
+    ]
+
+
+def test_session_init_non_list_mcp_servers_become_empty():
+    session = taskbridge.Session(
+        None, {"instruction": "do it", "mcp_servers": "https://x.example.com"}
+    )
+    assert session.mcp_servers == []
+
+
+def test_session_init_workdir_defaults_to_root():
+    session = taskbridge.Session(None, {"instruction": "do it"})
+    assert session.workdir == "/"
+    session = taskbridge.Session(
+        None, {"instruction": "do it", "workdir": "/app/task"}
+    )
+    assert session.workdir == "/app/task"
+
+
+def test_session_init_requires_instruction():
+    with pytest.raises(KeyError):
+        taskbridge.Session(None, {"workdir": "/app"})
