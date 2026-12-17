@@ -961,3 +961,158 @@ def test_relay_env_does_not_mutate_base():
     base = {"PATH": "/usr/bin"}
     relay.env(base=base)
     assert base == {"PATH": "/usr/bin"}
+
+
+# --- MCPClient.rpc() / initialize() / list_tools() -------------------------
+#
+# rpc() raises MCPError on a truncated reply, an HTTP status >= 400, a
+# JSON-RPC error object, and a body with no matching answer, and captures
+# the Mcp-Session-Id header — none of it tested. initialize() and
+# list_tools() build on rpc and were untested too. A stub session.http
+# answers with canned replies; no network involved.
+
+
+def _rpc_reply(body, status=200, headers=None, truncated=False):
+    return {
+        "truncated": truncated,
+        "headers": headers or {},
+        "status": status,
+        "body": body.encode() if isinstance(body, str) else body,
+    }
+
+
+class _HttpStub:
+    """A session stand-in whose http() answers from a queue of replies."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls: list[dict] = []
+
+    async def http(self, url, method, headers, body, timeout_sec=120):
+        self.calls.append({
+            "url": url,
+            "method": method,
+            "headers": headers,
+            "body": json.loads(body),
+            "timeout_sec": timeout_sec,
+        })
+        return self.replies.pop(0)
+
+
+def _mcp_client(replies, url="https://mcp.example.com/sse"):
+    return taskbridge.MCPClient(_HttpStub(replies), url)
+
+
+def test_mcp_rpc_truncated_reply_raises():
+    client = _mcp_client([_rpc_reply("{}", truncated=True)])
+    with pytest.raises(taskbridge.MCPError, match="larger than the protocol"):
+        _run(client.rpc("tools/list"))
+
+
+def test_mcp_rpc_http_error_status_raises():
+    client = _mcp_client([_rpc_reply("server broke", status=500)])
+    with pytest.raises(taskbridge.MCPError, match="HTTP 500"):
+        _run(client.rpc("tools/list"))
+
+
+def test_mcp_rpc_jsonrpc_error_raises():
+    body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, "message": "nope"}}
+    )
+    client = _mcp_client([_rpc_reply(body)])
+    with pytest.raises(taskbridge.MCPError, match="nope"):
+        _run(client.rpc("tools/list"))
+
+
+def test_mcp_rpc_no_matching_answer_raises():
+    body = json.dumps({"jsonrpc": "2.0", "id": 99, "result": {}})
+    client = _mcp_client([_rpc_reply(body)])
+    with pytest.raises(taskbridge.MCPError, match="no answer"):
+        _run(client.rpc("tools/list"))
+
+
+def test_mcp_rpc_returns_result_and_captures_session_id():
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": []}})
+    client = _mcp_client(
+        [_rpc_reply(body, headers={"Mcp-Session-Id": "sess-1"})]
+    )
+    assert _run(client.rpc("tools/list")) == {"tools": []}
+    assert client.headers["Mcp-Session-Id"] == "sess-1"
+
+
+def test_mcp_rpc_non_dict_result_becomes_empty_dict():
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": ["a"]})
+    client = _mcp_client([_rpc_reply(body)])
+    assert _run(client.rpc("tools/list")) == {}
+
+
+def test_mcp_rpc_notify_returns_none_without_id():
+    stub = _HttpStub([_rpc_reply("{}")])
+    client = taskbridge.MCPClient(stub, "https://mcp.example.com/sse")
+    assert _run(client.rpc("notifications/initialized", notify=True)) is None
+    assert "id" not in stub.calls[0]["body"]
+
+
+def test_mcp_initialize_records_version_and_notifies():
+    init_body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-03-26"}}
+    )
+    notify_body = json.dumps({"jsonrpc": "2.0", "result": {}})
+    # The notify needs no matching answer; any body parses to no match,
+    # and rpc returns None for notify before looking.
+    client = _mcp_client([_rpc_reply(init_body), _rpc_reply(notify_body)])
+    result = _run(client.initialize())
+    assert result == {"protocolVersion": "2025-03-26"}
+    assert client.headers["MCP-Protocol-Version"] == "2025-03-26"
+    assert client.session.calls[1]["body"]["method"] == (
+        "notifications/initialized"
+    )
+
+
+def test_mcp_initialize_falls_back_to_own_version():
+    init_body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}})
+    client = _mcp_client(
+        [_rpc_reply(init_body), _rpc_reply("{}")]
+    )
+    _run(client.initialize())
+    assert (
+        client.headers["MCP-Protocol-Version"] == taskbridge.MCPClient.VERSION
+    )
+
+
+def test_mcp_list_tools_paginates_and_normalizes():
+    page1 = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+            "tools": [
+                {
+                    "name": "search",
+                    "description": "find things",
+                    "inputSchema": {"type": "object"},
+                },
+                {"name": "", "description": "nameless"},
+                {"description": "no name at all"},
+                {"name": "bare"},
+            ],
+            "nextCursor": "page2",
+        },
+    })
+    page2 = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+            "tools": [
+                {"name": "fetch", "inputSchema": "not-a-dict"},
+            ],
+        },
+    })
+    client = _mcp_client([_rpc_reply(page1), _rpc_reply(page2)])
+    tools = _run(client.list_tools())
+    assert [t["name"] for t in tools] == ["search", "bare", "fetch"]
+    assert tools[0]["description"] == "find things"
+    assert tools[0]["inputSchema"] == {"type": "object"}
+    assert tools[1]["description"] == ""
+    assert tools[1]["inputSchema"] == {}
+    assert tools[2]["inputSchema"] == {}
+    assert client.session.calls[1]["body"]["params"] == {"cursor": "page2"}
