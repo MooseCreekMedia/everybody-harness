@@ -915,3 +915,49 @@ def test_session_read_close_fails_pending_requests():
     assert future.done()
     with pytest.raises(taskbridge.Cancelled):
         future.result()
+
+
+# --- Relay.mcp_url() and Relay.env() --------------------------------------
+#
+# Both are pure helpers with real behavior — mcp_url URL-quotes the
+# server name into the relay path, env sets TASK_RELAY_URL and merges
+# NO_PROXY — and neither had a test. Relay() needs no session for these.
+
+
+def _relay():
+    relay = taskbridge.Relay(None)
+    relay.url = "http://127.0.0.1:9000/abc123"
+    return relay
+
+
+def test_relay_mcp_url_quotes_server_name():
+    relay = _relay()
+    assert relay.mcp_url("my server") == (
+        "http://127.0.0.1:9000/abc123/mcp/my%20server/"
+    )
+    assert relay.mcp_url("a/b") == (
+        "http://127.0.0.1:9000/abc123/mcp/a%2Fb/"
+    )
+
+
+def test_relay_env_sets_task_relay_url_and_no_proxy():
+    relay = _relay()
+    env = relay.env(base={"PATH": "/usr/bin"})
+    assert env["TASK_RELAY_URL"] == "http://127.0.0.1:9000/abc123"
+    assert env["NO_PROXY"] == "127.0.0.1,localhost"
+    assert env["no_proxy"] == "127.0.0.1,localhost"
+    assert env["PATH"] == "/usr/bin"
+
+
+def test_relay_env_prepends_local_to_existing_no_proxy():
+    relay = _relay()
+    env = relay.env(base={"NO_PROXY": "corp.example"})
+    assert env["NO_PROXY"] == "127.0.0.1,localhost,corp.example"
+    assert env["no_proxy"] == "127.0.0.1,localhost,corp.example"
+
+
+def test_relay_env_does_not_mutate_base():
+    relay = _relay()
+    base = {"PATH": "/usr/bin"}
+    relay.env(base=base)
+    assert base == {"PATH": "/usr/bin"}
