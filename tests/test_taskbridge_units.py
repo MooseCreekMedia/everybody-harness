@@ -636,3 +636,43 @@ def test_session_read_file_truncated_result_raises_with_size():
     }
     with pytest.raises(TaskError, match="10000001"):
         _run(session.read_file("big.bin"))
+
+
+# --- Session.write_file() chunking --------------------------------------
+#
+# write_file splits data into WRITE_CHUNK parts and sets append on every
+# part after the first; the only existing test sends one small write, so
+# the multi-part path — and the size taken from the last part — was
+# untested. WRITE_CHUNK is patched small to exercise it cheaply.
+
+
+def test_session_write_file_splits_into_chunks_with_append(monkeypatch):
+    monkeypatch.setattr(taskbridge, "WRITE_CHUNK", 3)
+    session = _StubSession()
+    session.result = {"ok": True, "size": 7}
+    assert _run(session.write_file("out.txt", b"abcdefg")) == 7
+    assert len(session.sent_frames) == 3
+    frames = [json.loads(f) for f in session.sent_frames]
+    assert [f["append"] for f in frames] == [False, True, True]
+    assert b"".join(
+        base64.b64decode(f["content_b64"]) for f in frames
+    ) == b"abcdefg"
+    assert all(f["path"] == "out.txt" for f in frames)
+
+
+def test_session_write_file_empty_data_sends_one_empty_chunk(monkeypatch):
+    monkeypatch.setattr(taskbridge, "WRITE_CHUNK", 3)
+    session = _StubSession()
+    session.result = {"ok": True, "size": 0}
+    assert _run(session.write_file("empty.txt", b"")) == 0
+    assert len(session.sent_frames) == 1
+    frame = json.loads(session.sent_frames[0])
+    assert frame["append"] is False
+    assert base64.b64decode(frame["content_b64"]) == b""
+
+
+def test_session_write_file_failed_part_raises():
+    session = _StubSession()
+    session.result = {"ok": False, "error": "disk full"}
+    with pytest.raises(TaskError, match="disk full"):
+        _run(session.write_file("out.txt", b"data"))
