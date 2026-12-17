@@ -610,3 +610,29 @@ def test_lines_yields_trailing_partial_line():
 def test_lines_empty_stream_yields_nothing():
     assert _run(_collect_lines([b""])) == []
     assert _run(_collect_lines([])) == []
+
+
+# --- Session.read_file() error branches --------------------------------
+#
+# The happy path (base64 decode) is tested above; the two failures a real
+# read hits — the evaluator reporting an error, and a file over the 10 MB
+# single-read limit — had no test proving they raise TaskError.
+
+
+def test_session_read_file_error_result_raises():
+    session = _StubSession()
+    session.result = {"ok": False, "error": "no such file"}
+    with pytest.raises(TaskError, match="no such file"):
+        _run(session.read_file("missing.txt"))
+
+
+def test_session_read_file_truncated_result_raises_with_size():
+    session = _StubSession()
+    session.result = {
+        "ok": True,
+        "content_b64": base64.b64encode(b"hello").decode(),
+        "size": 10_000_001,
+        "truncated": True,
+    }
+    with pytest.raises(TaskError, match="10000001"):
+        _run(session.read_file("big.bin"))
