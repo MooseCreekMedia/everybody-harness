@@ -838,3 +838,80 @@ def test_session_usage_defaults_and_clamps_negatives_to_zero():
             "cache_read_tokens": 0,
         }
     ]
+
+
+# --- Session._read() dispatch --------------------------------------------
+#
+# The reader loop resolves waiting futures on result frames, skips
+# non-JSON frames, stops on cancel, and fails pending requests with
+# Cancelled when the socket closes — four behaviors with no test.
+
+
+class _FrameWs(_RecordingWs):
+    """A websocket stand-in that yields a fixed list of frames."""
+
+    def __init__(self, frames):
+        super().__init__()
+        self._frames = frames
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        for frame in self._frames:
+            yield frame
+
+
+async def _drive_read(frames, waiting_id=None):
+    ws = _FrameWs(frames)
+    session = taskbridge.Session(ws, {"instruction": "do it"})
+    future = None
+    if waiting_id is not None:
+        future = asyncio.get_running_loop().create_future()
+        session._waiting[waiting_id] = future
+    await session._read()
+    return future, session
+
+
+def test_session_read_resolves_matching_result_frame():
+    frames = [
+        json.dumps({"type": "result", "id": "1", "ok": True}),
+        json.dumps({"type": "cancel"}),
+    ]
+    future, session = _run(_drive_read(frames, waiting_id="1"))
+    assert future.done()
+    assert future.result() == {"type": "result", "id": "1", "ok": True}
+    assert session.cancelled.is_set()
+
+
+def test_session_read_skips_non_json_frame():
+    frames = [
+        "not json at all",
+        json.dumps({"type": "result", "id": "2", "ok": True}),
+        json.dumps({"type": "cancel"}),
+    ]
+    future, session = _run(_drive_read(frames, waiting_id="2"))
+    assert future.done()
+    assert future.result()["ok"] is True
+    assert session.cancelled.is_set()
+
+
+def test_session_read_ignores_result_for_unknown_id():
+    frames = [
+        json.dumps({"type": "result", "id": "99", "ok": True}),
+        json.dumps({"type": "cancel"}),
+    ]
+    future, session = _run(_drive_read(frames, waiting_id="1"))
+    # The unknown result is ignored; the cancel then fails the waiter.
+    assert future.done()
+    with pytest.raises(taskbridge.Cancelled):
+        future.result()
+    assert session.cancelled.is_set()
+
+
+def test_session_read_close_fails_pending_requests():
+    future, session = _run(_drive_read([], waiting_id="1"))
+    assert session.cancelled.is_set()
+    assert future.done()
+    with pytest.raises(taskbridge.Cancelled):
+        future.result()
