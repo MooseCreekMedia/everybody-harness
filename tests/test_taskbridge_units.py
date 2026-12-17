@@ -446,3 +446,59 @@ def test_session_write_file_returns_reported_size():
     session.result = {"ok": True, "size": 4}
     assert _run(session.write_file("out.txt", b"data")) == 4
     assert len(session.sent_frames) == 1
+
+
+# --- MCPClient.messages() ----------------------------------------------
+#
+# The static parser behind every MCP response: a plain JSON body, a JSON
+# array, or an SSE stream of data: blocks. No test referenced it at all.
+
+
+def test_messages_plain_json_object():
+    body = '{"jsonrpc": "2.0", "id": 1, "result": {"ok": true}}'
+    assert taskbridge.MCPClient.messages(body) == [
+        {"jsonrpc": "2.0", "id": 1, "result": {"ok": True}}
+    ]
+
+
+def test_messages_json_array_and_non_dict_entries_filtered():
+    body = '[{"id": 1}, "not-a-message", 42, {"id": 2}]'
+    assert taskbridge.MCPClient.messages(body) == [{"id": 1}, {"id": 2}]
+
+
+def test_messages_single_sse_data_block():
+    body = 'event: message\ndata: {"jsonrpc": "2.0", "id": 1, "result": {}}\n\n'
+    assert taskbridge.MCPClient.messages(body) == [
+        {"jsonrpc": "2.0", "id": 1, "result": {}}
+    ]
+
+
+def test_messages_multiple_sse_blocks():
+    body = (
+        'data: {"id": 1}\n\n'
+        'data: {"id": 2}\n\n'
+    )
+    assert taskbridge.MCPClient.messages(body) == [{"id": 1}, {"id": 2}]
+
+
+def test_messages_sse_multiline_data_joined():
+    # Two data: lines in one block join with a newline into one JSON value.
+    body = 'data: {"id": 1,\ndata: "result": {}}\n\n'
+    assert taskbridge.MCPClient.messages(body) == [
+        {"id": 1, "result": {}}
+    ]
+
+
+def test_messages_sse_unparseable_chunk_skipped():
+    body = 'data: not json\n\ndata: {"id": 1}\n\n'
+    assert taskbridge.MCPClient.messages(body) == [{"id": 1}]
+
+
+def test_messages_sse_block_without_data_skipped():
+    body = 'event: ping\n\n: a comment\n\ndata: {"id": 1}\n\n'
+    assert taskbridge.MCPClient.messages(body) == [{"id": 1}]
+
+
+def test_messages_empty_and_whitespace_body():
+    assert taskbridge.MCPClient.messages("") == []
+    assert taskbridge.MCPClient.messages("  \n\n ") == []
