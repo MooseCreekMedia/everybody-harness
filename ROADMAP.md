@@ -81,61 +81,69 @@ small series, and each lands only with its checks green.
       session (no websocket) that records frames: malformed calls raise
       `TaskError` with zero frames sent. Dec 16, 2026.
 
-## Later
+- [x] **Tests for `MCPClient.messages()`.** Evidence: the static
+      parser is the whole JSON/SSE response path for every MCP call and
+      no test referenced it. Now 8 tests in
+      `tests/test_taskbridge_units.py`: plain JSON object, JSON array
+      with non-dict entries filtered, single and multiple SSE blocks,
+      multi-line `data:` joined, unparseable chunk skipped, block
+      without data skipped. Dec 17, 2026.
+- [x] **Tests for `_chunked()`.** Evidence: the Relay's chunked-body
+      reader had no test feeding it a `StreamReader`. Now 7 tests:
+      multi-chunk body with extension and trailer, empty body,
+      malformed chunk-size line, chunk data not ending in CRLF,
+      malformed trailer, too many trailers, over-max body (413, with
+      `MAX_BODY` patched small). Dec 17, 2026.
+- [x] **Tests for `lines()`.** Evidence: `run_process` streams
+      subprocess output through this async generator and neither the
+      oversized-line skip nor the trailing partial line had a test.
+      Now 6 tests: lines without newlines, splits across chunks,
+      oversized line skipped with resume, line exactly at max kept,
+      trailing partial line, empty stream. Dec 17, 2026.
+- [x] **Tests for `Session.read_file()`'s error branches.**
+      Evidence: only the happy path was tested. Now 2 tests proving
+      an evaluator error and a truncated (over-10 MB) file both raise
+      `TaskError`, the latter naming the size. Dec 17, 2026.
+- [x] **Tests for `Session.write_file()` chunking.** Evidence: the
+      multi-part path was untested. Now 3 tests with `WRITE_CHUNK`
+      patched to 3: append flags `False, True, True` across parts,
+      parts reassemble to the input, empty data sends one empty chunk,
+      a failed part raises `TaskError`. Dec 17, 2026.
+- [x] **Tests for `Session.http()` validation.** Evidence: none of
+      the pre-send rejections had a test. Now 7 tests: URL outside the
+      task's MCP servers, unknown method, bad header types, non-bytes
+      body, oversize body, evaluator error result — all with zero
+      frames sent — plus the decoded happy path with the method
+      uppercased. Dec 17, 2026.
+- [x] **Tests for `Session.usage()` and `Session.log()`.**
+      Evidence: no test asserted the frames they send. Now 4 tests
+      over a recording fake websocket: log frame shape, log truncation
+      at 20,000 characters, usage frame shape, negative token counts
+      clamped to zero. Dec 17, 2026.
+- [x] **Tests for `Session._read()` dispatch.** Evidence: four
+      behaviors with no test. Now 4 tests over a fake frame-yielding
+      websocket: matching result resolves the waiter, non-JSON frame
+      skipped, result for an unknown id ignored, socket close fails
+      pending requests with `Cancelled`. Dec 17, 2026.
+- [x] **Tests for `Relay.mcp_url()` and `Relay.env()`.**
+      Evidence: neither pure helper had a test. Now 4 tests: server
+      name URL-quoted into the relay path, `TASK_RELAY_URL` and
+      `NO_PROXY` set from a base env, existing `NO_PROXY` merged with
+      local first, base dict not mutated. Dec 17, 2026.
+- [x] **Tests for `MCPClient.rpc()`'s error branches.**
+      Evidence: none of the `MCPError` paths or the session-id capture
+      was tested. Now 10 tests over a stub `session.http`: truncated
+      reply, HTTP >= 400, JSON-RPC error object, no matching answer,
+      non-dict result, notify returns `None` without an id,
+      `Mcp-Session-Id` captured, plus `initialize()` version recording
+      with fallback and `list_tools()` pagination with normalization.
+      Dec 17, 2026.
+- [x] **Tests for `Session.__init__` construction.** Evidence:
+      every test bypassed the constructor with a stub. Now 7 tests:
+      numeric budget sets the deadline, non-numeric/zero/negative
+      budgets mean no deadline, non-dict limits become `{}`, non-dict
+      server entries dropped, non-list servers become `[]`, workdir
+      default and override, missing instruction raises `KeyError`.
+      Dec 17, 2026.
 
-- [ ] **Tests for `MCPClient.messages()`.** Evidence: the static
-      parser is the whole JSON/SSE response path for every MCP call —
-      plain JSON object, JSON array, SSE `data:` blocks, multiple
-      blocks, an unparseable chunk, a non-dict entry — and no test in
-      `tests/` references it. Dec 17, 2026.
-- [ ] **Tests for `_chunked()`.** Evidence: the Relay's chunked-body
-      reader carries real branches — multi-chunk bodies, chunk
-      extensions, trailer headers, a malformed chunk-size line, chunk
-      data not ending in CRLF, too many trailers — and no test feeds
-      it a `StreamReader`. Dec 17, 2026.
-- [ ] **Tests for `lines()`.** Evidence: `run_process` streams
-      subprocess output through this async generator, which skips
-      oversized lines and yields a trailing partial line — neither
-      behavior has a test. Dec 17, 2026.
-- [ ] **Tests for `Session.read_file()`'s error branches.**
-      Evidence: the happy path (base64 decode) is tested, but the two
-      failures a real read hits — `ok: false` and a truncated
-      (over-10 MB) file — have no test proving they raise `TaskError`.
-      Dec 17, 2026.
-- [ ] **Tests for `Session.write_file()` chunking.** Evidence:
-      `write_file` splits data into `WRITE_CHUNK` parts and sets
-      `append` on every part after the first, but the only test sends
-      one small write — the multi-part path, including the size taken
-      from the last part, is untested. Dec 17, 2026.
-- [ ] **Tests for `Session.http()` validation.** Evidence: `http()`
-      validates the URL against the task's MCP servers, the method
-      against `HTTP_METHODS`, header types, body type and size — all
-      before any frame is sent — and no test exercises any of those
-      rejections. Dec 17, 2026.
-- [ ] **Tests for `Session.usage()` and `Session.log()`.**
-      Evidence: every model call reports usage and every retry logs
-      through these two senders, but no test asserts the frame they
-      send — including `log()`'s 20,000-character cap and `usage()`'s
-      clamping of negative token counts to zero. Dec 17, 2026.
-- [ ] **Tests for `Session._read()` dispatch.** Evidence: the
-      reader loop resolves waiting futures on `result` frames, skips
-      non-JSON frames, stops on `cancel`, and fails pending requests
-      with `Cancelled` when the socket closes — four behaviors with no
-      test. Dec 17, 2026.
-- [ ] **Tests for `Relay.mcp_url()` and `Relay.env()`.**
-      Evidence: both are pure helpers with real behavior — `mcp_url`
-      URL-quotes the server name into the relay path, `env` sets
-      `TASK_RELAY_URL` and merges `NO_PROXY` — and neither has a test.
-      Dec 17, 2026.
-- [ ] **Tests for `MCPClient.rpc()`'s error branches.**
-      Evidence: `rpc()` raises `MCPError` on a truncated reply, an
-      HTTP status >= 400, a JSON-RPC error object, and a body with no
-      matching answer, and captures the `Mcp-Session-Id` header — none
-      of it tested; `initialize()` and `list_tools()` build on `rpc`
-      and are untested too. Dec 17, 2026.
-- [ ] **Tests for `Session.__init__` construction.** Evidence:
-      the constructor parses the deadline from
-      `limits.agent_timeout_sec` and filters `mcp_servers` to dicts,
-      but every test bypasses it with a stub — a non-numeric budget or
-      a malformed server entry has no test proving it degrades to
-      "no deadline" / "dropped". Dec 17, 2026.
+## Later
