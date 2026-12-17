@@ -676,3 +676,99 @@ def test_session_write_file_failed_part_raises():
     session.result = {"ok": False, "error": "disk full"}
     with pytest.raises(TaskError, match="disk full"):
         _run(session.write_file("out.txt", b"data"))
+
+
+# --- Session.http() validation ------------------------------------------
+#
+# http() validates the URL against the task's MCP servers, the method,
+# header types, and body type and size — all before any frame is sent.
+# None of those rejections had a test. The stub gains the mcp_servers
+# list a real Session carries.
+
+
+def _http_session():
+    session = _StubSession()
+    session.mcp_servers = [{"url": "https://mcp.example.com/sse"}]
+    session.result = {
+        "ok": True,
+        "status": 200,
+        "headers": {"X-A": "b"},
+        "body_b64": base64.b64encode(b"hi").decode(),
+        "truncated": False,
+    }
+    return session
+
+
+def test_session_http_rejects_url_outside_mcp_servers():
+    session = _http_session()
+    with pytest.raises(TaskError, match="not one of the task's MCP servers"):
+        _run(session.http("https://evil.example.com/sse", "POST"))
+    assert session.sent_frames == []
+
+
+def test_session_http_rejects_unknown_method():
+    session = _http_session()
+    with pytest.raises(TaskError, match="the method is one of"):
+        _run(
+            session.http("https://mcp.example.com/sse", "BREW")
+        )
+    assert session.sent_frames == []
+
+
+def test_session_http_rejects_bad_headers():
+    session = _http_session()
+    with pytest.raises(TaskError):
+        _run(
+            session.http(
+                "https://mcp.example.com/sse", "POST", headers={"X-A": 1}
+            )
+        )
+    with pytest.raises(TaskError):
+        _run(
+            session.http(
+                "https://mcp.example.com/sse", "POST", headers=["X-A"]
+            )
+        )
+    assert session.sent_frames == []
+
+
+def test_session_http_rejects_non_bytes_body():
+    session = _http_session()
+    with pytest.raises(TaskError, match="the body is bytes"):
+        _run(session.http("https://mcp.example.com/sse", "POST", body="hi"))
+    assert session.sent_frames == []
+
+
+def test_session_http_rejects_oversize_body(monkeypatch):
+    monkeypatch.setattr(taskbridge, "MAX_HTTP_BYTES", 4)
+    session = _http_session()
+    with pytest.raises(TaskError, match="over the 4"):
+        _run(
+            session.http(
+                "https://mcp.example.com/sse", "POST", body=b"toolarge"
+            )
+        )
+    assert session.sent_frames == []
+
+
+def test_session_http_error_result_raises():
+    session = _http_session()
+    session.result = {"ok": False, "error": "server refused"}
+    with pytest.raises(TaskError, match="server refused"):
+        _run(session.http("https://mcp.example.com/sse", "POST"))
+
+
+def test_session_http_returns_decoded_reply_and_uppercases_method():
+    session = _http_session()
+    reply = _run(
+        session.http("https://mcp.example.com/sse", "get", body=b"")
+    )
+    assert reply == {
+        "status": 200,
+        "headers": {"X-A": "b"},
+        "body": b"hi",
+        "truncated": False,
+    }
+    frame = json.loads(session.sent_frames[0])
+    assert frame["method"] == "GET"
+    assert frame["url"] == "https://mcp.example.com/sse"
