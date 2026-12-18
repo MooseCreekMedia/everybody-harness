@@ -1535,3 +1535,138 @@ def test_run_process_stops_before_the_deadline():
         "stopped" in entry and "before the time limit" in entry
         for entry in session.logs
     )
+
+
+# --- _session() connection handling --------------------------------------
+#
+# taskbridge.py:557-646 never ran under coverage: the per-connection
+# handler — the first message must be a task, a handler error still sends
+# `done` when a summary exists and `error` otherwise, a clean answer
+# reaches the evaluator as `done`, and a cancel stops the handler with
+# "(stopped: time is up)". A fake websocket stands in for the evaluator.
+
+
+class _SessionWs(_RecordingWs):
+    """A websocket stand-in for _session(): one first message, then frames."""
+
+    def __init__(self, first, frames=()):
+        super().__init__()
+        self._first = first
+        self._taken = False
+        self._frames = list(frames)
+
+    async def recv(self):
+        if not self._taken:
+            self._taken = True
+            if isinstance(self._first, Exception):
+                raise self._first
+            return self._first
+        raise taskbridge.ConnectionClosed(None, None)
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        for delay, frame in self._frames:
+            await asyncio.sleep(delay)
+            yield frame
+        await asyncio.sleep(3600)
+        yield  # pragma: no cover - the reader is cancelled first
+
+
+def _task_message():
+    return json.dumps(
+        {"type": "task", "instruction": "do it", "workdir": "/app"}
+    )
+
+
+def test_session_handler_answer_reaches_evaluator_as_done():
+    ws = _SessionWs(_task_message())
+
+    async def handler(session):
+        return "final answer"
+
+    _run(taskbridge._session(ws, handler))
+    assert [json.loads(f) for f in ws.sent] == [
+        {"type": "done", "final_message": "final answer"}
+    ]
+
+
+def test_session_rejects_first_message_that_is_not_json():
+    ws = _SessionWs("not json at all")
+
+    async def handler(session):  # pragma: no cover - never reached
+        return "nope"
+
+    _run(taskbridge._session(ws, handler))
+    assert [json.loads(f) for f in ws.sent] == [
+        {"type": "error", "message": "expected a task message first"}
+    ]
+
+
+def test_session_rejects_first_message_that_is_not_a_task():
+    ws = _SessionWs(json.dumps({"type": "hello", "instruction": "do it"}))
+
+    async def handler(session):  # pragma: no cover - never reached
+        return "nope"
+
+    _run(taskbridge._session(ws, handler))
+    assert [json.loads(f) for f in ws.sent] == [
+        {"type": "error", "message": "expected a task message first"}
+    ]
+
+
+def test_session_returns_immediately_when_socket_closes_first():
+    ws = _SessionWs(taskbridge.ConnectionClosed(None, None))
+
+    async def handler(session):  # pragma: no cover - never reached
+        return "nope"
+
+    _run(taskbridge._session(ws, handler))
+    assert ws.sent == []
+
+
+def test_session_handler_error_with_summary_still_sends_done(capsys):
+    ws = _SessionWs(_task_message())
+
+    async def handler(session):
+        session.final_message = "partial summary"
+        raise RuntimeError("boom")
+
+    _run(taskbridge._session(ws, handler))
+    sent = [json.loads(f) for f in ws.sent]
+    assert sent[0]["type"] == "log"
+    assert sent[0]["text"].startswith(
+        "harness error after its summary: RuntimeError: boom"
+    )
+    assert sent[1] == {"type": "done", "final_message": "partial summary"}
+    assert "harness error: RuntimeError: boom" in capsys.readouterr().err
+
+
+def test_session_handler_error_without_summary_sends_error():
+    ws = _SessionWs(_task_message())
+
+    async def handler(session):
+        raise RuntimeError("boom")
+
+    _run(taskbridge._session(ws, handler))
+    assert [json.loads(f) for f in ws.sent] == [
+        {"type": "error", "message": "RuntimeError: boom"}
+    ]
+
+
+def test_session_cancel_stops_handler_with_stopped_message():
+    # The cancel frame arrives 0.1 s in; the handler would run 30 s, so
+    # _session waits 2 s, cancels it, and reports "(stopped: time is up)".
+    ws = _SessionWs(
+        _task_message(), frames=[(0.1, json.dumps({"type": "cancel"}))]
+    )
+
+    async def handler(session):
+        await asyncio.sleep(30)
+        return "too late"
+
+    _run(taskbridge._session(ws, handler))
+    assert [json.loads(f) for f in ws.sent] == [
+        {"type": "done", "final_message": "(stopped: time is up)"}
+    ]
