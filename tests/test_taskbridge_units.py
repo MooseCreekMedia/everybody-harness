@@ -1754,10 +1754,28 @@ def test_session_done_send_close_is_swallowed():
     assert ws.sent == []
 
 
+async def _collect_lines_slow(chunks, max_line=taskbridge.MAX_LINE):
+    # Feeds chunks with a pause between them, so lines() reads each chunk
+    # before the next arrives — the only way a newline-free run grows
+    # past max_line inside one read() call.
+    reader = asyncio.StreamReader()
+
+    async def feed():
+        for chunk in chunks:
+            reader.feed_data(chunk)
+            await asyncio.sleep(0.2)
+        reader.feed_eof()
+
+    feeder = asyncio.create_task(feed())
+    out = [line async for line in taskbridge.lines(reader, max_line)]
+    await feeder
+    return out
+
+
 def test_lines_clears_oversized_buffer_mid_stream():
     # taskbridge.py:1373-1374 never ran: a run of bytes with no newline
     # that grows past max_line is dropped whole, and the next line after
     # the newline is still yielded.
     assert _run(
-        _collect_lines([b"ok\n" + b"x" * 10, b"\nshort\n"], max_line=5)
-    ) == [b"ok", b"short"]
+        _collect_lines_slow([b"x" * 10, b"\nshort\n"], max_line=5)
+    ) == [b"short"]
