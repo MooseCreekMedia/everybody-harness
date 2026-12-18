@@ -505,6 +505,45 @@ def test_solve_stops_nudging_at_max_nudges(monkeypatch, tmp_path):
     assert len([r for r in records if r["event"] == "nudge"]) == 3
 
 
+# --- solve(): the minutes-left annotation on tool results -----------------
+#
+# serve.py:421-424 never ran under coverage: after each tool result, the
+# tool message gains a "[N minutes left]" line computed from time_left().
+
+
+class TimedSession(SolveSession):
+    def time_left(self):
+        return 3600  # an hour left: not a wrap-up, so tools still run
+
+
+def test_solve_annotates_tool_result_with_minutes_left(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    tool_call = {
+        "id": "1",
+        "type": "function",
+        "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+    }
+    seen = []
+    queue = [
+        _Reply(None, tool_calls=[tool_call], finish="tool_calls"),
+        _Reply("done summary"),
+    ]
+
+    async def create(**kwargs):
+        seen.append(kwargs)
+        return queue.pop(0)
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = TimedSession()
+    result = asyncio.run(serve.solve(session))
+    assert result == "done summary"
+    assert len(seen) == 2
+    tool_message = seen[1]["messages"][-1]
+    assert tool_message["role"] == "tool"
+    assert tool_message["content"] == "exit code 0\nlisted\n[60 minutes left]"
+
+
 # --- run_tool(): argument handling and error branches ---------------------
 
 
