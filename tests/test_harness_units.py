@@ -374,6 +374,56 @@ def test_solve_emits_full_trace_sequence(monkeypatch, tmp_path):
     assert records[-1]["final_message"] == "done summary"
 
 
+# --- solve(): the wrap-up message when the deadline is near --------------
+#
+# serve.py:333-335 never ran under coverage: with under WRAP_UP_SEC left,
+# solve() appends the WRAP_UP message once, emits a wrap_up trace event,
+# and calls the model with tool_choice="none".
+
+
+class WrapUpSession(SolveSession):
+    def time_left(self):
+        return 100  # under WRAP_UP_SEC (240)
+
+
+def _fake_client(create):
+    return type(
+        "FakeClient",
+        (),
+        {"chat": type(
+            "Chat", (),
+            {"completions": type("Comp", (), {"create": staticmethod(create)})()},
+        )()},
+    )()
+
+
+def test_solve_appends_wrap_up_once_when_time_is_short(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    seen = []
+
+    async def create(**kwargs):
+        seen.append(kwargs)
+        return _Reply("done summary")
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = WrapUpSession()
+    result = asyncio.run(serve.solve(session))
+    assert result == "done summary"
+    assert len(seen) == 1
+    assert seen[0]["tool_choice"] == "none"
+    messages = seen[0]["messages"]
+    assert messages[-1] == dict(serve.WRAP_UP)
+    assert messages.count(dict(serve.WRAP_UP)) == 1
+    records = _trace_lines(target)
+    wrap_ups = [r for r in records if r["event"] == "wrap_up"]
+    assert len(wrap_ups) == 1
+    assert wrap_ups[0]["seconds_left"] == 100
+    assert [r["event"] for r in records] == [
+        "run_start", "wrap_up", "usage", "final",
+    ]
+
+
 # --- run_tool(): argument handling and error branches ---------------------
 
 
