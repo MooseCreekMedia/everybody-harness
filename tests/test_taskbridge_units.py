@@ -896,6 +896,22 @@ def test_session_http_rejects_bad_headers():
     assert session.sent_frames == []
 
 
+def test_session_http_rejects_header_value_with_nul():
+    # taskbridge.py:359 never ran under coverage: each header is passed
+    # through _text, so a NUL in a header value is rejected before any
+    # frame is sent — the dict-shape check above cannot catch it.
+    session = _http_session()
+    with pytest.raises(TaskError, match="holds a NUL byte"):
+        _run(
+            session.http(
+                "https://mcp.example.com/sse",
+                "POST",
+                headers={"X-A": "bad\x00value"},
+            )
+        )
+    assert session.sent_frames == []
+
+
 def test_session_http_rejects_non_bytes_body():
     session = _http_session()
     with pytest.raises(TaskError, match="the body is bytes"):
