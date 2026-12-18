@@ -17,6 +17,7 @@ import asyncio
 import base64
 import itertools
 import json
+import sys
 
 import pytest
 
@@ -1441,3 +1442,96 @@ def test_session_init_workdir_defaults_to_root():
 def test_session_init_requires_instruction():
     with pytest.raises(KeyError):
         taskbridge.Session(None, {"workdir": "/app"})
+
+
+# --- run_process() and _stop() -------------------------------------------
+#
+# taskbridge.py:1457-1510, 1522-1528 never ran under coverage: the
+# subprocess runner — stdin feed, stdout lines to on_line, the stderr
+# tail, the exit code, and stopping a runaway process before the task
+# deadline — had no test. The runs below are real subprocesses of the
+# test interpreter itself, so they need no fixture.
+
+
+class _ProcSession:
+    """The smallest session run_process() needs: time_left() and log()."""
+
+    def __init__(self, left=None):
+        self._left = left
+        self.logs = []
+
+    def time_left(self):
+        return self._left
+
+    async def log(self, text):
+        self.logs.append(text)
+
+
+def test_run_process_reports_exit_code_and_stdout_lines():
+    seen = []
+    finished = _run(
+        taskbridge.run_process(
+            [sys.executable, "-c", "print('hi')"],
+            _ProcSession(),
+            on_line=seen.append,
+        )
+    )
+    assert finished.code == 0
+    assert finished.stopped is False
+    assert finished.stderr == ""
+    assert seen == [b"hi"]
+
+
+def test_run_process_feeds_stdin_and_collects_stdout():
+    seen = []
+    finished = _run(
+        taskbridge.run_process(
+            [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read())"],
+            _ProcSession(),
+            stdin=b"abc",
+            on_line=seen.append,
+        )
+    )
+    assert finished.code == 0
+    assert seen == [b"abc"]
+
+
+def test_run_process_captures_stderr_tail_and_logs_it():
+    session = _ProcSession()
+    finished = _run(
+        taskbridge.run_process(
+            [sys.executable, "-c", "import sys; sys.stderr.write('oops\\n')"],
+            session,
+        )
+    )
+    assert finished.code == 0
+    assert finished.stderr == "oops"
+    assert session.logs == ["oops"]
+
+
+def test_run_process_reports_nonzero_exit_code():
+    finished = _run(
+        taskbridge.run_process(
+            [sys.executable, "-c", "raise SystemExit(3)"], _ProcSession()
+        )
+    )
+    assert finished.code == 3
+    assert finished.stopped is False
+
+
+def test_run_process_stops_before_the_deadline():
+    # 2 s left with the 60 s default reserve: run_for is 1.5 s, so the
+    # 30 s sleeper is stopped by its process group being killed.
+    session = _ProcSession(left=2)
+    finished = _run(
+        taskbridge.run_process(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            session,
+        )
+    )
+    assert finished.stopped is True
+    assert finished.code == -1
+    assert any(
+        "stopped" in entry and "before the time limit" in entry
+        for entry in session.logs
+    )
