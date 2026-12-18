@@ -147,3 +147,59 @@ small series, and each lands only with its checks green.
       Dec 17, 2026.
 
 ## Later
+
+- [ ] **Tests for `recover()`'s wait-capping branch.** Evidence:
+      coverage (Dec 18, 2026) shows `serve.py:273` never ran — when
+      `time_left()` exceeds the wrap-up deadline, the retry wait is
+      capped to `left - until`, but no test proves the cap (a capped
+      wait is what leaves the wrap-up window intact).
+- [ ] **Tests for `solve()`'s wrap-up append.** Evidence: coverage
+      shows `serve.py:333-335` never ran — the `WRAP_UP` message is
+      appended once, a `wrap_up` trace event fires, and the model call
+      uses `tool_choice="none"` when the deadline is near.
+- [ ] **Tests for `solve()`'s TimeoutError retry.** Evidence:
+      coverage shows `serve.py:348-349` never ran — a model call that
+      times out is retried instead of failing the run.
+- [ ] **Tests for `solve()`'s nudge path.** Evidence: coverage shows
+      `serve.py:390-402` never ran — an empty reply and a reply cut off
+      at the output limit both nudge the model to continue, up to
+      `MAX_NUDGES`, carrying the partial text forward.
+- [ ] **Tests for `solve()`'s minutes-left annotation.** Evidence:
+      coverage shows `serve.py:421-424` never ran — after each tool
+      result the message gains a "[N minutes left]" line from
+      `time_left()`.
+- [ ] **Tests for `Session.request()`'s failure paths.** Evidence:
+      coverage shows `taskbridge.py:197, 210-216, 242` never ran — a
+      request on a cancelled session raises `Cancelled` before
+      sending, a `ConnectionClosed` on send becomes `Cancelled`, and
+      an oversize message raises `TaskError` at `_frame`.
+- [ ] **Tests for `Session._read()`'s generic-exception branch.**
+      Evidence: coverage shows `taskbridge.py:163-167` never ran — an
+      unexpected error from the websocket iterator is logged to
+      stderr and releases pending requests with `Cancelled`.
+- [ ] **Tests for `read_request()`'s HTTP parsing.** Evidence:
+      coverage shows `taskbridge.py:1246-1293` never ran — request
+      line, header, `Content-Length`/`Transfer-Encoding`/`Expect`
+      validation and the 100-continue handshake have no test.
+- [ ] **Tests for `_chunked()`'s over-long line branches.** Evidence:
+      coverage shows `taskbridge.py:1313-1314, 1329-1330` never ran —
+      a chunk-size line and a trailer line that exceed the reader
+      limit both raise `BadRequest`.
+- [ ] **Tests for `run_process()` and `_stop()`.** Evidence:
+      coverage shows `taskbridge.py:1457-1510, 1522-1528` never ran —
+      the subprocess runner (stdin feed, stdout lines, stderr tail,
+      stop before the deadline, process-group kill) has no test.
+- [ ] **Tests for `_session()`'s connection handling.** Evidence:
+      coverage shows `taskbridge.py:557-646` never ran — the first
+      message must be a task, a handler error still sends `done` when
+      a summary exists and `error` otherwise, and a clean handler
+      answer reaches the evaluator as `done`.
+- [ ] **Tests for `Session.http()`'s header-value validation.**
+      Evidence: coverage shows `taskbridge.py:359` never ran — each
+      header is passed through `_text`, so a NUL in a header value
+      must raise `TaskError` with zero frames sent.
+- [ ] **Tests for the `Relay`'s live serving path.** Evidence:
+      coverage shows `taskbridge.py:656-949` never ran — `run()`,
+      `serve()`, and the request handlers need a real loopback HTTP
+      and WebSocket server to exercise; unit tests with fakes cannot
+      reach them. Defer until a loopback-server fixture exists.
