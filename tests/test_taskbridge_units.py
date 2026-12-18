@@ -581,11 +581,12 @@ def test_chunked_rejects_chunk_size_line_over_limit():
 
 def test_chunked_rejects_trailer_line_over_limit():
     # taskbridge.py:1329-1330 never ran under coverage: a trailer line
-    # longer than the reader limit is rejected the same way.
+    # longer than the reader limit is rejected the same way. The zero-size
+    # chunk ends the chunk loop; the long line is then read as a trailer.
     with pytest.raises(taskbridge.BadRequest) as excinfo:
         _run(
             _chunked_bytes_limited(
-                b"5\r\nhello\r\n" + b"x" * 20 + b"\r\n\r\n", limit=10
+                b"5\r\nhello\r\n0\r\n" + b"x" * 20 + b"\r\n\r\n", limit=10
             )
         )
     assert excinfo.value.status == 400
