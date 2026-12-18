@@ -917,6 +917,62 @@ def test_session_read_close_fails_pending_requests():
         future.result()
 
 
+# --- Session.request() failure paths -------------------------------------
+#
+# taskbridge.py:197, 210-216, 242 never ran under coverage: a request on a
+# cancelled session raises Cancelled before sending, a ConnectionClosed on
+# send becomes Cancelled, and an oversize message raises TaskError at
+# _frame. Built on _StubSession, whose _send answers each frame itself.
+
+
+def test_session_request_on_cancelled_session_raises_without_sending():
+    session = _StubSession()
+    session.cancelled.set()
+    with pytest.raises(taskbridge.Cancelled):
+        _run(session.request("exec", command="ls"))
+    assert session.sent_frames == []
+
+
+def test_session_request_oversize_message_raises_without_sending():
+    session = _StubSession()
+    with pytest.raises(TaskError, match="over the protocol's 16 MiB"):
+        _run(session.request("exec", command="x" * (taskbridge.MAX_FRAME + 1)))
+    assert session.sent_frames == []
+
+
+class _RefusingStubSession(_StubSession):
+    """A stub whose _send drops the connection immediately."""
+
+    async def _send(self, frame: str) -> None:
+        raise taskbridge.ConnectionClosed(None, None)
+
+
+def test_session_request_closed_connection_on_send_becomes_cancelled():
+    session = _RefusingStubSession()
+    with pytest.raises(taskbridge.Cancelled):
+        _run(session.request("exec", command="ls"))
+    assert session.cancelled.is_set()
+
+
+class _ClosingStubSession(_StubSession):
+    """A stub whose _send answers, then drops the connection."""
+
+    async def _send(self, frame: str) -> None:
+        await super()._send(frame)  # resolves the waiting future first
+        raise taskbridge.ConnectionClosed(None, None)
+
+
+def test_session_request_closed_connection_after_answer_is_still_cancelled():
+    # The reader may already have resolved the future when the send
+    # fails; request() reads (and discards) its outcome instead of
+    # letting asyncio log it as never retrieved.
+    session = _ClosingStubSession()
+    with pytest.raises(taskbridge.Cancelled):
+        _run(session.request("exec", command="ls"))
+    assert session.cancelled.is_set()
+    assert len(session.sent_frames) == 1
+
+
 # --- Relay.mcp_url() and Relay.env() --------------------------------------
 #
 # Both are pure helpers with real behavior — mcp_url URL-quotes the
