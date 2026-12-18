@@ -917,6 +917,39 @@ def test_session_read_close_fails_pending_requests():
         future.result()
 
 
+class _FailingWs(_RecordingWs):
+    """A websocket whose iterator raises an unexpected error."""
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        raise RuntimeError("boom")
+        yield  # pragma: no cover - makes this an async generator
+
+
+def test_session_read_unexpected_error_is_logged_and_releases_waiters(capsys):
+    # taskbridge.py:163-167 never ran under coverage: an error from the
+    # websocket iterator that is not a clean close is logged to stderr,
+    # and pending requests still fail with Cancelled.
+    async def drive():
+        ws = _FailingWs()
+        session = taskbridge.Session(ws, {"instruction": "do it"})
+        future = asyncio.get_running_loop().create_future()
+        session._waiting["1"] = future
+        await session._read()
+        return future, session
+
+    future, session = _run(drive())
+    assert session.cancelled.is_set()
+    assert future.done()
+    with pytest.raises(taskbridge.Cancelled):
+        future.result()
+    assert "stopped reading the evaluator's messages: RuntimeError: boom" in (
+        capsys.readouterr().err
+    )
+
+
 # --- Session.request() failure paths -------------------------------------
 #
 # taskbridge.py:197, 210-216, 242 never ran under coverage: a request on a
