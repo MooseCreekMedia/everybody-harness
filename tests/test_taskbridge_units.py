@@ -561,6 +561,37 @@ def test_chunked_rejects_body_over_max(monkeypatch):
     assert excinfo.value.status == 413
 
 
+async def _chunked_bytes_limited(data: bytes, limit: int) -> bytes:
+    # A reader with a small limit, so readuntil() raises LimitOverrunError
+    # on lines longer than `limit` — the two over-long-line branches.
+    reader = asyncio.StreamReader(limit=limit)
+    reader.feed_data(data)
+    reader.feed_eof()
+    return await taskbridge._chunked(reader)
+
+
+def test_chunked_rejects_chunk_size_line_over_limit():
+    # taskbridge.py:1313-1314 never ran under coverage: a chunk-size line
+    # longer than the reader limit is a malformed chunk-size line.
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        _run(_chunked_bytes_limited(b"12345678901\r\n", limit=10))
+    assert excinfo.value.status == 400
+    assert "malformed chunk-size line" in str(excinfo.value)
+
+
+def test_chunked_rejects_trailer_line_over_limit():
+    # taskbridge.py:1329-1330 never ran under coverage: a trailer line
+    # longer than the reader limit is rejected the same way.
+    with pytest.raises(taskbridge.BadRequest) as excinfo:
+        _run(
+            _chunked_bytes_limited(
+                b"5\r\nhello\r\n" + b"x" * 20 + b"\r\n\r\n", limit=10
+            )
+        )
+    assert excinfo.value.status == 400
+    assert "a trailer line that is too long" in str(excinfo.value)
+
+
 # --- lines() -------------------------------------------------------------
 #
 # run_process streams subprocess output through this async generator,
