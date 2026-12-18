@@ -612,6 +612,137 @@ def test_lines_empty_stream_yields_nothing():
     assert _run(_collect_lines([])) == []
 
 
+# --- _read_request() HTTP parsing ----------------------------------------
+#
+# taskbridge.py:1246-1293 never ran under coverage: the Relay's request
+# parser — request line, header validation, Content-Length /
+# Transfer-Encoding / Expect handling, and the 100-continue handshake —
+# had no test. Fed through a real StreamReader and a recording writer.
+
+
+class _RecordingWriter:
+    """A stream-writer stand-in that records what is written to it."""
+
+    def __init__(self):
+        self.written: list[bytes] = []
+
+    def write(self, data: bytes) -> None:
+        self.written.append(data)
+
+    async def drain(self) -> None:
+        pass
+
+
+async def _parse_request(data: bytes):
+    # The reader must be created inside the running loop: asyncio.run()
+    # closes the thread's loop, so a reader built in the test body has
+    # no loop to attach to.
+    reader = asyncio.StreamReader()
+    reader.feed_data(data)
+    reader.feed_eof()
+    writer = _RecordingWriter()
+    return await taskbridge._read_request(reader, writer), writer
+
+
+def _bad_request(data: bytes):
+    with pytest.raises(taskbridge.BadRequest) as caught:
+        _run(_parse_request(data))
+    return caught.value
+
+
+def test_read_request_parses_content_length_body():
+    (method, path, query, headers, body), _writer = _run(
+        _parse_request(
+            b"POST /mcp/x HTTP/1.1\r\nContent-Length: 5\r\nX-A: b\r\n\r\nhello"
+        )
+    )
+    assert (method, path, query) == ("POST", "/mcp/x", "")
+    assert headers == {"Content-Length": "5", "X-A": "b"}
+    assert body == b"hello"
+
+
+def test_read_request_lowercases_method_and_splits_query():
+    (method, path, query, _headers, body), _writer = _run(
+        _parse_request(b"get /p?q=1&r=2 HTTP/1.0\r\n\r\n")
+    )
+    assert (method, path, query) == ("GET", "/p", "q=1&r=2")
+    assert body == b""
+
+
+def test_read_request_rejects_bad_request_line():
+    err = _bad_request(b"GARBAGE\r\n\r\n")
+    assert err.status == 400
+    assert str(err) == "not an HTTP/1.x request line"
+
+
+def test_read_request_rejects_both_length_and_chunked():
+    err = _bad_request(
+        b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n"
+        b"Transfer-Encoding: chunked\r\n\r\nhello"
+    )
+    assert err.status == 400
+    assert "both Content-Length and Transfer-Encoding" in str(err)
+
+
+def test_read_request_rejects_transfer_encoding_other_than_chunked():
+    err = _bad_request(
+        b"POST /x HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\nhello"
+    )
+    assert err.status == 400
+    assert "Transfer-Encoding other than chunked" in str(err)
+
+
+def test_read_request_rejects_malformed_content_length():
+    err = _bad_request(
+        b"POST /x HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello"
+    )
+    assert err.status == 400
+    assert "a malformed Content-Length" in str(err)
+
+
+def test_read_request_answers_expect_100_continue():
+    (method, _path, _query, _headers, body), writer = _run(
+        _parse_request(
+            b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n"
+            b"Expect: 100-continue\r\n\r\nhello"
+        )
+    )
+    assert method == "POST"
+    assert body == b"hello"
+    assert writer.written == [b"HTTP/1.1 100 Continue\r\n\r\n"]
+
+
+def test_read_request_rejects_expect_with_oversize_body():
+    err = _bad_request(
+        b"POST /x HTTP/1.1\r\nContent-Length: 67108865\r\n"
+        b"Expect: 100-continue\r\n\r\n"
+    )
+    assert err.status == 417
+    assert "larger than 64 MiB" in str(err)
+
+
+def test_read_request_rejects_body_over_max():
+    err = _bad_request(b"POST /x HTTP/1.1\r\nContent-Length: 67108865\r\n\r\n")
+    assert err.status == 413
+    assert "larger than 64 MiB" in str(err)
+
+
+def test_read_request_rejects_head_over_max():
+    err = _bad_request(b"x" * 70000)
+    assert err.status == 400
+    assert "larger than 64 KiB" in str(err)
+
+
+def test_read_request_reads_chunked_body():
+    (_method, _path, _query, _headers, body), _writer = _run(
+        _parse_request(
+            b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+            b"5\r\nhello\r\n0\r\n\r\n"
+        )
+    )
+    assert body == b"hello"
+
+
 # --- Session.read_file() error branches --------------------------------
 #
 # The happy path (base64 decode) is tested above; the two failures a real
