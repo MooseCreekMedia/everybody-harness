@@ -484,6 +484,60 @@ def test_recover_exhausted_waits_returns_false():
     assert result is False
 
 
+# --- recover(): the retry wait is capped at the wrap-up deadline ---------
+#
+# serve.py:273 never ran under coverage: when time_left() exceeds the
+# wrap-up deadline, the wait is capped to left - until so the retry still
+# leaves the wrap-up window intact. recover() sleeps for real, so the
+# tests replace asyncio.sleep with a recording fake.
+
+
+class CappedSession(StubSession):
+    def __init__(self, left):
+        super().__init__()
+        self._left = left
+
+    def time_left(self):
+        return self._left
+
+
+def _record_sleep(monkeypatch):
+    sleeps = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(serve.asyncio, "sleep", fake_sleep)
+    return sleeps
+
+
+def test_recover_caps_wait_at_wrap_up_deadline(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    sleeps = _record_sleep(monkeypatch)
+    session = CappedSession(left=1000)
+    exc = _StatusError("slow down", 429)
+    # The scheduled wait (900 s) would run past the wrap-up deadline
+    # (1000 - 240 = 760 s), so it is capped to 760.
+    result = asyncio.run(serve.recover(session, [], exc, iter([900]), 240))
+    assert result is True
+    assert sleeps == [760]
+    assert session.logs == ["model call failed (slow down); again in 760 s"]
+    records = _trace_lines(target)
+    assert records[0]["event"] == "retry"
+    assert records[0]["wait_sec"] == 760
+
+
+def test_recover_keeps_short_wait_when_inside_deadline(monkeypatch):
+    sleeps = _record_sleep(monkeypatch)
+    session = CappedSession(left=100)
+    exc = _StatusError("slow down", 429)
+    # 100 s left is inside the 240 s wrap-up deadline, so no cap applies.
+    result = asyncio.run(serve.recover(session, [], exc, iter([5]), 240))
+    assert result is True
+    assert sleeps == [5]
+
+
 # --- import-time HARNESS_TRACE_FILE --------------------------------------
 #
 # serve.py reads HARNESS_TRACE_FILE at import time (like MODEL_NAME), so
