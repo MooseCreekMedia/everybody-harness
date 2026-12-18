@@ -1686,3 +1686,78 @@ def test_session_cancel_stops_handler_with_stopped_message():
     assert [json.loads(f) for f in ws.sent] == [
         {"type": "done", "final_message": "(stopped: time is up)"}
     ]
+
+
+# --- Residual branches from the closing coverage re-run ------------------
+#
+# A second coverage pass after the day's items landed showed four more
+# untested lines: _read()'s ConnectionClosed pass, exec()'s ok:false
+# raise, _session()'s ConnectionClosed pass on the final send, and
+# lines()' mid-stream oversize handling. Each is one small test.
+
+
+class _ClosingWs(_RecordingWs):
+    """A websocket whose iterator reports a clean close."""
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        raise taskbridge.ConnectionClosed(None, None)
+        yield  # pragma: no cover - makes this an async generator
+
+
+def test_session_read_clean_close_is_silent(capsys):
+    # taskbridge.py:164 never ran: a ConnectionClosed from the iterator
+    # ends _read() without logging — only the waiters are released.
+    async def drive():
+        ws = _ClosingWs()
+        session = taskbridge.Session(ws, {"instruction": "do it"})
+        future = asyncio.get_running_loop().create_future()
+        session._waiting["1"] = future
+        await session._read()
+        return future, session
+
+    future, session = _run(drive())
+    assert session.cancelled.is_set()
+    assert future.done()
+    with pytest.raises(taskbridge.Cancelled):
+        future.result()
+    assert capsys.readouterr().err == ""
+
+
+def test_session_exec_error_result_raises():
+    # taskbridge.py:242 never ran: an evaluator result with ok:false
+    # becomes a TaskError naming the reported error.
+    session = _StubSession()
+    session.result = {"ok": False, "error": "container refused"}
+    with pytest.raises(TaskError, match="container refused"):
+        _run(session.exec("ls"))
+
+
+class _SendClosingWs(_SessionWs):
+    """A websocket that drops the connection on the final send."""
+
+    async def send(self, frame: str) -> None:
+        raise taskbridge.ConnectionClosed(None, None)
+
+
+def test_session_done_send_close_is_swallowed():
+    # taskbridge.py:642-643 never ran: if the socket closes while the
+    # `done` frame is being sent, _session() ends quietly.
+    ws = _SendClosingWs(_task_message())
+
+    async def handler(session):
+        return "final answer"
+
+    _run(taskbridge._session(ws, handler))  # must not raise
+    assert ws.sent == []
+
+
+def test_lines_clears_oversized_buffer_mid_stream():
+    # taskbridge.py:1373-1374 never ran: a run of bytes with no newline
+    # that grows past max_line is dropped whole, and the next line after
+    # the newline is still yielded.
+    assert _run(
+        _collect_lines([b"ok\n" + b"x" * 10, b"\nshort\n"], max_line=5)
+    ) == [b"ok", b"short"]
