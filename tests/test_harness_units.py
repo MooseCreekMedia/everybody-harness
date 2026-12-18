@@ -448,6 +448,63 @@ def test_solve_retries_after_model_call_timeout(monkeypatch, tmp_path):
     ]
 
 
+# --- solve(): nudging an empty or cut-off reply ---------------------------
+#
+# serve.py:390-402 never ran under coverage: an empty reply and a reply
+# cut off at the output limit both nudge the model to continue, up to
+# MAX_NUDGES, carrying the partial text forward.
+
+
+def _solve_with_replies(monkeypatch, tmp_path, replies):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    queue = list(replies)
+
+    async def create(**kwargs):
+        return queue.pop(0)
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+    result = asyncio.run(serve.solve(session))
+    return result, session, _trace_lines(target)
+
+
+def test_solve_nudges_an_empty_reply(monkeypatch, tmp_path):
+    result, _session, records = _solve_with_replies(
+        monkeypatch, tmp_path, [_Reply(""), _Reply("done summary")]
+    )
+    assert result == "done summary"
+    nudges = [r for r in records if r["event"] == "nudge"]
+    assert len(nudges) == 1
+    assert nudges[0]["count"] == 1
+    assert nudges[0]["reason"] == "empty"
+    assert [r["event"] for r in records] == [
+        "run_start", "usage", "nudge", "usage", "final",
+    ]
+
+
+def test_solve_carries_partial_text_after_a_cut_off_reply(monkeypatch, tmp_path):
+    result, _session, records = _solve_with_replies(
+        monkeypatch, tmp_path,
+        [_Reply("partial", finish="length"), _Reply("rest")],
+    )
+    assert result == "partialrest"
+    nudges = [r for r in records if r["event"] == "nudge"]
+    assert len(nudges) == 1
+    assert nudges[0]["reason"] == "length"
+
+
+def test_solve_stops_nudging_at_max_nudges(monkeypatch, tmp_path):
+    # Three empty replies exhaust MAX_NUDGES; the fourth returns as the
+    # final message instead of looping forever.
+    result, session, records = _solve_with_replies(
+        monkeypatch, tmp_path, [_Reply("")] * 4
+    )
+    assert result == ""
+    assert session.final_message == ""
+    assert len([r for r in records if r["event"] == "nudge"]) == 3
+
+
 # --- run_tool(): argument handling and error branches ---------------------
 
 
