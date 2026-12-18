@@ -424,6 +424,30 @@ def test_solve_appends_wrap_up_once_when_time_is_short(monkeypatch, tmp_path):
     ]
 
 
+def test_solve_retries_after_model_call_timeout(monkeypatch, tmp_path):
+    # serve.py:348-349 never ran under coverage: a model call that times
+    # out is retried instead of failing the run.
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    calls = [0]
+
+    async def create(**kwargs):
+        calls[0] += 1
+        if calls[0] == 1:
+            raise asyncio.TimeoutError()
+        return _Reply("done summary")
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+    result = asyncio.run(serve.solve(session))
+    assert result == "done summary"
+    assert calls[0] == 2
+    # The timed-out call leaves no trace event of its own.
+    assert [r["event"] for r in _trace_lines(target)] == [
+        "run_start", "usage", "final",
+    ]
+
+
 # --- run_tool(): argument handling and error branches ---------------------
 
 
