@@ -15,6 +15,10 @@ builds its API client at import time; the evaluator supplies real values.)
 import asyncio
 import json
 
+import httpx2
+import openai
+import pytest
+
 import serve
 
 
@@ -446,6 +450,61 @@ def test_solve_retries_after_model_call_timeout(monkeypatch, tmp_path):
     assert [r["event"] for r in _trace_lines(target)] == [
         "run_start", "usage", "final",
     ]
+
+
+def _api_error(status=None):
+    request = httpx2.Request(
+        "POST", "https://example.invalid/v1/chat/completions"
+    )
+    if status is None:
+        # A plain APIError carries no status_code: no HTTP answer came back.
+        return openai.APIError("no HTTP answer", request=request, body=None)
+    return openai.APIStatusError(
+        "model call failed",
+        response=httpx2.Response(status, request=request),
+        body=None,
+    )
+
+
+def test_solve_retries_after_retryable_api_error(monkeypatch, tmp_path):
+    # serve.py:350-353 never ran under coverage: an APIError with no HTTP
+    # answer is retryable, so solve() waits (the first RETRY_WAITS value)
+    # and calls the model again instead of failing the run.
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    sleeps = _record_sleep(monkeypatch)
+    calls = [0]
+
+    async def create(**kwargs):
+        calls[0] += 1
+        if calls[0] == 1:
+            raise _api_error()
+        return _Reply("done summary")
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+    result = asyncio.run(serve.solve(session))
+    assert result == "done summary"
+    assert calls[0] == 2
+    assert sleeps == [serve.RETRY_WAITS[0]]
+    assert [r["event"] for r in _trace_lines(target)] == [
+        "run_start", "retry", "usage", "final",
+    ]
+
+
+def test_solve_raises_after_non_retryable_api_error(monkeypatch, tmp_path):
+    # The same path with a 401: recover() returns False and solve() lets
+    # the error rise instead of retrying.
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+
+    async def create(**kwargs):
+        raise _api_error(401)
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+    with pytest.raises(openai.APIError):
+        asyncio.run(serve.solve(session))
 
 
 # --- solve(): nudging an empty or cut-off reply ---------------------------
