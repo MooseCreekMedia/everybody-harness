@@ -245,3 +245,106 @@ def test_relay_write_file_happy_path():
         assert session.calls[-1] == ("write_file", "empty.txt", b"", False)
 
     _serve(session, check)
+
+
+# --- _route rejections ----------------------------------------------------
+
+
+def test_relay_wrong_token_is_404():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "POST", "/deadbeef/exec", b'{"command": "echo hi"}'
+        )
+        assert status == 404
+        assert payload == b""
+        assert session.calls == []
+
+    _serve(session, check)
+
+
+def test_relay_non_post_and_unknown_route_are_404():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "GET", f"/{relay.token}/exec"
+        )
+        assert status == 404
+        assert payload == b""
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/nope", b"{}"
+        )
+        assert status == 404
+        assert payload == b""
+        assert session.calls == []
+
+    _serve(session, check)
+
+
+def test_relay_non_json_and_non_object_bodies_are_400():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        status, headers, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b"{not json"
+        )
+        assert status == 400
+        assert headers["Content-Type"] == "application/json"
+        assert json.loads(payload) == {"error": "the body is a JSON object"}
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b"[1, 2]"
+        )
+        assert status == 400
+        assert json.loads(payload) == {"error": "the body is a JSON object"}
+        assert session.calls == []
+
+    _serve(session, check)
+
+
+def test_relay_refused_call_returns_ok_false_not_an_error_status():
+    # A request the Session refuses never reaches the evaluator as a
+    # malformed frame: the relay answers 200 with ok false.
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b"{}"
+        )
+        assert status == 200
+        result = json.loads(payload)
+        assert result["ok"] is False
+        assert "command is required" in result["error"]
+        session.fail_with = TaskError("evaluator said no")
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/read_file", b'{"path": "x"}'
+        )
+        assert status == 200
+        assert json.loads(payload) == {"ok": False, "error": "evaluator said no"}
+
+    _serve(session, check)
+
+
+def test_relay_write_file_rejects_missing_and_bad_base64():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/write_file", b'{"path": "x"}'
+        )
+        assert status == 200
+        result = json.loads(payload)
+        assert result["ok"] is False
+        assert "content_b64 is required" in result["error"]
+        body = json.dumps({"path": "x", "content_b64": "!!!"}).encode()
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/write_file", body
+        )
+        assert status == 200
+        result = json.loads(payload)
+        assert result["ok"] is False
+        assert "not base64 text" in result["error"]
+        assert session.calls == []
+
+    _serve(session, check)
