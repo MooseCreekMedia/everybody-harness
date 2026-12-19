@@ -501,3 +501,91 @@ def test_relay_mcp_url_quoted_server_name_matches():
         assert session.calls[0][0] == "http"
 
     _serve(session, check)
+
+
+# --- _handle error mapping -------------------------------------------------
+
+
+def test_relay_malformed_request_line_is_400_and_relay_survives():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(b"GARBAGE\r\n\r\n")
+        await writer.drain()
+        raw = await reader.read()
+        writer.close()
+        head, _, payload = raw.partition(b"\r\n\r\n")
+        assert head.decode("latin-1").split(" ", 2)[1] == "400"
+        assert json.loads(payload) == {"error": "not an HTTP/1.x request line"}
+        # One bad request never stops the relay.
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b'{"command": "echo hi"}'
+        )
+        assert status == 200
+        assert json.loads(payload)["ok"] is True
+
+    _serve(session, check)
+
+
+def test_relay_request_ending_mid_body_is_400():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(
+            b"POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 10\r\n\r\nab"
+        )
+        await writer.drain()
+        writer.write_eof()
+        raw = await reader.read()
+        writer.close()
+        head, _, payload = raw.partition(b"\r\n\r\n")
+        assert head.decode("latin-1").split(" ", 2)[1] == "400"
+        assert json.loads(payload) == {
+            "error": "the request ended before its body did"
+        }
+        assert session.calls == []
+
+    _serve(session, check)
+
+
+def test_relay_unexpected_container_error_is_500_and_relay_survives():
+    session = _RelayStubSession()
+    session.fail_with = RuntimeError("boom")
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b'{"command": "echo hi"}'
+        )
+        assert status == 500
+        assert json.loads(payload) == {"error": "RuntimeError: boom"}
+        session.fail_with = None
+        status, _, _ = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b'{"command": "echo hi"}'
+        )
+        assert status == 200
+
+    _serve(session, check)
+
+
+def test_relay_session_cancelled_mid_request_answers_503():
+    # `Cancelled` here is the harness's own exception, raised when the
+    # session is cancelled while a container call is in flight — not
+    # asyncio task cancellation, which still propagates out of _handle.
+    session = _RelayStubSession()
+    session.fail_with = taskbridge.Cancelled()
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b'{"command": "echo hi"}'
+        )
+        assert status == 503
+        assert json.loads(payload) == {"error": "cancelled"}
+        session.fail_with = None
+        status, _, _ = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b'{"command": "echo hi"}'
+        )
+        assert status == 200
+
+    _serve(session, check)
