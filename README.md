@@ -42,7 +42,7 @@ Long tool results are also middle-truncated at 20,000 characters (`RESULT_CHARS`
 | `taskbridge.py` | Serve protocol implementation (stdlib + `websockets` only) |
 | `requirements.txt` | Pinned `openai` and `websockets` dependencies |
 | `submission.yaml` | Model declaration, build command, and server startup command |
-| `tests/` | Offline unit tests for the pure helpers in `serve.py` and `taskbridge.py` |
+| `tests/` | Offline tests for `serve.py` and `taskbridge.py` — unit tests, plus loopback tests of the Relay and a boot test of the entry point |
 | `examples/` | Walkthroughs, starting with running the harness locally |
 | `ROADMAP.md` | The real backlog: tests, docs, and features, in order |
 | `CONFIGURATION.md` | Every configuration knob with its default, read from the code |
