@@ -809,3 +809,47 @@ def test_trace_file_env_is_read_at_import_time(tmp_path):
 def test_trace_file_defaults_to_none_when_env_unset(monkeypatch):
     monkeypatch.delenv("HARNESS_TRACE_FILE", raising=False)
     assert _trace_flag_in_fresh_interpreter({}) == "None"
+
+
+# --- __main__: the shipped entry point boots --------------------------------
+#
+# serve.py's only uncovered line was the `if __name__ == "__main__"` block:
+# it starts the real server, so no unit test could reach it. This test runs
+# `python serve.py` as a subprocess with dummy credentials, waits for the
+# listening line, then terminates it — proving the entry point boots.
+
+
+def test_main_entry_point_starts_listening():
+    import os
+    import select
+    import signal
+    import socket
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    env = {
+        **os.environ,
+        "MODEL_NAME": "smoke-test",
+        "OPENAI_API_KEY": "dummy",
+        "PORT": str(port),
+    }
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve().parent.parent / "serve.py")],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=env,
+    )
+    try:
+        ready, _, _ = select.select([proc.stdout], [], [], 10)
+        assert ready, "serve.py printed nothing within 10 s"
+        assert proc.stdout.readline().strip() == f"listening on {port}"
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+    assert proc.returncode == -signal.SIGTERM
