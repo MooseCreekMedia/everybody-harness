@@ -2,8 +2,8 @@
 
 Every knob in the harness, with its default read from the code
 (`serve.py` / `taskbridge.py`), not from memory. Two kinds: environment
-variables, set by whoever runs the harness, and constants in `serve.py`,
-changed by editing the file.
+variables, set by whoever runs the harness, and constants in `serve.py`
+and `taskbridge.py`, changed by editing the file.
 
 ## Environment
 
@@ -26,3 +26,17 @@ changed by editing the file.
 | `CUT_KEEP` | `1000` | When the endpoint reports the context is full, the older half of long tool results is trimmed to this many characters and the call is retried. |
 | `RETRY_WAITS` | `(5, 15, 30, 60, 120)` seconds | Backoff between retries once the SDK's own quick retries are exhausted; retries stop before the wrap-up deadline. |
 | `MAX_NUDGES` | `3` | Times in a row an empty or truncated reply gets a "continue" nudge before the run stops. |
+
+## Constants in `taskbridge.py`
+
+| Constant | Default | What it does |
+|---|---|---|
+| `MAX_FRAME` | `16 MiB` | One protocol message, in either direction. The evaluator counts a longer message as malformed, or closes the connection. |
+| `MAX_HTTP_BYTES` | `10,000,000` | An `http` request's body; a larger MCP body is refused with 413. |
+| `MAX_WRITE_BYTES` | `10,000,000` | One `write_file`'s data. |
+| `MAX_TIMEOUT_SEC` | `600` | A longer `exec` or `http` timeout is cut to this. |
+| `MAX_FINAL_CHARS` | `1,000,000` | A longer final message is cut, so `done` fits in one message. |
+| `WRITE_CHUNK` | `4 MiB` | `write_file` sends a larger file in parts of this size, under `MAX_WRITE_BYTES`. |
+| `MAX_LINE` | `32 MiB` | `run_process` skips a longer line of subprocess output. |
+| `MAX_HEAD` | `64 KiB` | The Relay's limit on a request line and headers. |
+| `MAX_BODY` | `64 MiB` | The Relay's limit on a request body (a `write_file` body holds a whole file as base64 JSON). |
