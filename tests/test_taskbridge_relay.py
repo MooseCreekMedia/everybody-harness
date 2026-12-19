@@ -348,3 +348,156 @@ def test_relay_write_file_rejects_missing_and_bad_base64():
         assert session.calls == []
 
     _serve(session, check)
+
+
+
+# --- _mcp proxy ------------------------------------------------------------
+
+
+def _mcp_session():
+    return _RelayStubSession(
+        mcp_servers=[{"name": "tools", "url": "https://mcp.example.com/sse"}]
+    )
+
+
+def test_relay_mcp_unknown_server_is_404():
+    session = _mcp_session()
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/mcp/nope/", b"{}"
+        )
+        assert status == 404
+        assert payload == b"no such MCP server"
+        assert session.calls == []
+
+    _serve(session, check)
+
+
+def test_relay_mcp_get_and_unknown_method_are_405():
+    session = _mcp_session()
+
+    async def check(relay, port):
+        status, headers, payload = await _raw_request(
+            port, "GET", f"/{relay.token}/mcp/tools/"
+        )
+        assert status == 405
+        assert payload == b""
+        assert "GET" not in headers["Allow"]
+        assert "POST" in headers["Allow"]
+        status, _, _ = await _raw_request(
+            port, "BREW", f"/{relay.token}/mcp/tools/", b"{}"
+        )
+        assert status == 405
+        assert session.calls == []
+
+    _serve(session, check)
+
+
+def test_relay_mcp_oversize_body_is_413(monkeypatch):
+    monkeypatch.setattr(taskbridge, "MAX_HTTP_BYTES", 10)
+    session = _mcp_session()
+
+    async def check(relay, port):
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/mcp/tools/", b"0123456789x"
+        )
+        assert status == 413
+        assert json.loads(payload) == {
+            "error": "the body is over the 10 bytes an http request carries"
+        }
+        assert session.calls == []
+
+    _serve(session, check)
+
+
+def test_relay_mcp_refused_and_truncated_replies():
+    session = _mcp_session()
+
+    async def check(relay, port):
+        session.fail_with = TaskError("path outside the server")
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/mcp/tools/", b"{}"
+        )
+        assert status == 400
+        assert json.loads(payload) == {"error": "path outside the server"}
+        session.fail_with = None
+        session.http_reply = {
+            "status": 200,
+            "headers": {},
+            "body": b"",
+            "truncated": True,
+        }
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/mcp/tools/", b"{}"
+        )
+        assert status == 502
+        assert (
+            payload
+            == b"the MCP server's response is larger than the protocol carries"
+        )
+
+    _serve(session, check)
+
+
+def test_relay_mcp_happy_path_forwards_and_filters():
+    session = _mcp_session()
+    session.http_reply = {
+        "status": 202,
+        "headers": {
+            "Content-Type": "application/json",
+            "Mcp-Session-Id": "s-1",
+            "X-Dropped": "nope",
+        },
+        "body": b'{"jsonrpc": "2.0"}',
+        "truncated": False,
+    }
+
+    async def check(relay, port):
+        status, headers, payload = await _raw_request(
+            port,
+            "POST",
+            f"/{relay.token}/mcp/tools/extra?x=1",
+            b'{"jsonrpc": "2.0"}',
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer t",
+                "X-Custom": "drop me",
+            },
+        )
+        assert status == 202
+        assert payload == b'{"jsonrpc": "2.0"}'
+        # Only the protocol headers come back.
+        assert headers["Content-Type"] == "application/json"
+        assert headers["Mcp-Session-Id"] == "s-1"
+        assert "X-Dropped" not in headers
+        # The destination URL, method, kept headers, and body go on.
+        assert session.calls == [
+            (
+                "http",
+                "https://mcp.example.com/sse/extra?x=1",
+                "POST",
+                {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer t",
+                },
+                b'{"jsonrpc": "2.0"}',
+            )
+        ]
+
+    _serve(session, check)
+
+
+def test_relay_mcp_url_quoted_server_name_matches():
+    session = _RelayStubSession(
+        mcp_servers=[{"name": "my tools", "url": "https://mcp.example.com/sse"}]
+    )
+
+    async def check(relay, port):
+        status, _, _ = await _raw_request(
+            port, "POST", f"/{relay.token}/mcp/my%20tools/", b"{}"
+        )
+        assert status == 200
+        assert session.calls[0][0] == "http"
+
+    _serve(session, check)
