@@ -166,11 +166,48 @@ small series, and each lands only with its checks green.
       Now 35 tests; `taskbridge.py` coverage 62% → 85%. The Relay's
       live serving path still needs a loopback-server fixture and
       stays in Later. Dec 18, 2026.
+- [x] **Tests for the `Relay`'s live serving path.** Evidence:
+      coverage showed `taskbridge.py:656-949` never ran — `run()`,
+      `serve_forever()`, and the Relay's request handling needed a
+      real loopback HTTP and WebSocket server to exercise. Now
+      `tests/test_taskbridge_relay.py`, 24 tests over a live
+      127.0.0.1 Relay with a stub Session: lifecycle and token,
+      `exec` / `read_file` / `write_file` happy paths, `_route`
+      rejections (404/400/`ok: false`), the `_mcp` proxy (404/405/
+      413/400/502, header filtering, URL building), `_handle` error
+      mapping (400/400/500/503, relay survives each), plus a real
+      WebSocket task through `serve_forever()`, `run()` swallowing
+      `KeyboardInterrupt`, and `MCPClient.call_tool()`. One finding
+      while writing the 503 test: `_handle`'s `except Cancelled`
+      catches the harness's own `Cancelled` exception (a session
+      cancelled mid-call), not `asyncio.CancelledError`, which still
+      propagates out of `_handle` — standard task-cancellation
+      semantics, no behavior change made. `taskbridge.py` coverage
+      85% → 100%; test count 191 → 215. Dec 19, 2026.
+- [x] **Boot test for `serve.py`'s entry point.** Evidence: the
+      `__main__` line (`taskbridge.run(solve)`) was the repo's last
+      uncovered line — it starts the real server, so no unit test
+      could reach it, and CI only ever imported the module. One
+      subprocess test now runs `python serve.py` with dummy
+      credentials, waits for the `listening on <port>` line, then
+      terminates it. Test count 215 → 216. (Coverage still reports
+      `serve.py` at 99%: the line runs in the subprocess, outside the
+      measuring process.) Dec 19, 2026.
+- [x] **Docs synced to the checks and knobs as they are.** Evidence:
+      README's `tests/` row still said "unit tests for the pure
+      helpers" after three days of Session/MCPClient/Relay loopback
+      tests, CONTRIBUTING's guidance covered only new pure helpers,
+      and CONFIGURATION.md promised "every knob" but listed only
+      `serve.py`'s constants — none of `taskbridge.py`'s nine limits
+      appeared. All three fixed from the code. Dec 19, 2026.
 
 ## Later
 
-- [ ] **Tests for the `Relay`'s live serving path.** Evidence:
-      coverage shows `taskbridge.py:656-949` never ran — `run()`,
-      `serve()`, and the request handlers need a real loopback HTTP
-      and WebSocket server to exercise; unit tests with fakes cannot
-      reach them. Defer until a loopback-server fixture exists.
+- [ ] **CI enforces the coverage floor.** Evidence: coverage is
+      what refills this roadmap — the Dec 18 and Dec 19 sessions
+      both worked from a coverage run — but the smoke workflow never
+      measures it, so a future push that drops coverage would still
+      pass CI. Needs a threshold decision first: `taskbridge.py`
+      100% and `serve.py` 99% as measured today, with the entry
+      point's line proven by the subprocess boot test instead of by
+      coverage (it runs outside the measuring process).
