@@ -1,0 +1,247 @@
+"""Loopback tests for the Relay's live serving path in taskbridge.py.
+
+The Relay binds a real TCP listener on 127.0.0.1 and answers real HTTP
+requests, so these tests exercise `__aenter__` / `__aexit__`, `_handle`,
+`_route`, and `_mcp` end to end instead of calling them with fakes.
+Everything stays on loopback: no evaluator, model, or external network is
+involved. Run with:
+
+    python -m pytest tests/ -q
+"""
+
+import asyncio
+import base64
+import json
+
+import pytest
+
+import taskbridge
+from taskbridge import TaskError
+
+
+class _RelayStubSession(taskbridge.Session):
+    """A Session whose container calls are canned and recorded.
+
+    The real Session validates arguments and talks to the evaluator over a
+    websocket; this stub answers from canned values so the Relay's own
+    routing, framing, and error mapping are what the tests observe.
+    """
+
+    def __init__(self, mcp_servers=None):
+        self.mcp_servers = list(mcp_servers or [])
+        self.calls: list[tuple] = []
+        self.exec_result = {
+            "ok": True,
+            "stdout": "hi\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+        self.read_result_value = {
+            "ok": True,
+            "content_b64": base64.b64encode(b"file\n").decode(),
+            "size": 5,
+        }
+        self.http_reply = {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "body": b"{}",
+            "truncated": False,
+        }
+        self.fail_with: Exception | None = None
+
+    async def exec(self, command, timeout_sec=120):
+        self.calls.append(("exec", command, timeout_sec))
+        if self.fail_with is not None:
+            raise self.fail_with
+        if not isinstance(command, str) or not command:
+            raise TaskError("exec: command is required")
+        return dict(self.exec_result)
+
+    async def read_result(self, path):
+        self.calls.append(("read_result", path))
+        if self.fail_with is not None:
+            raise self.fail_with
+        if not isinstance(path, str) or not path:
+            raise TaskError("read_file: path is required")
+        return dict(self.read_result_value)
+
+    async def write_file(self, path, data, append=False):
+        self.calls.append(("write_file", path, data, append))
+        if self.fail_with is not None:
+            raise self.fail_with
+        if not isinstance(path, str) or not path:
+            raise TaskError("write_file: path is required")
+        return len(data)
+
+    async def http(self, url, method="POST", headers=None, body=b"", timeout_sec=120):
+        self.calls.append(("http", url, method, headers, body))
+        if self.fail_with is not None:
+            raise self.fail_with
+        return dict(self.http_reply)
+
+
+def _serve(session, check):
+    """Runs `check(relay, port)` with a live Relay for `session`."""
+
+    async def main():
+        async with taskbridge.Relay(session) as relay:
+            port = relay._server.sockets[0].getsockname()[1]
+            return await check(relay, port)
+
+    return asyncio.run(main())
+
+
+async def _raw_request(port, method, target, body=b"", headers=None):
+    """Sends one raw HTTP request to `port`; returns (status, headers, body)."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    lines = [
+        f"{method} {target} HTTP/1.1",
+        "Host: 127.0.0.1",
+        "Connection: close",
+    ]
+    if body:
+        lines.append(f"Content-Length: {len(body)}")
+    for key, value in (headers or {}).items():
+        lines.append(f"{key}: {value}")
+    writer.write(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body)
+    await writer.drain()
+    raw = await reader.read()
+    writer.close()
+    head, _, payload = raw.partition(b"\r\n\r\n")
+    status_line, *header_lines = head.decode("latin-1").split("\r\n")
+    status = int(status_line.split(" ", 2)[1])
+    resp_headers = dict(line.split(": ", 1) for line in header_lines)
+    return status, resp_headers, payload
+
+
+# --- Relay lifecycle -----------------------------------------------------
+
+
+def test_relay_url_embeds_a_random_token():
+    async def check(relay, port):
+        assert relay.url == f"http://127.0.0.1:{port}/{relay.token}"
+        assert len(relay.token) == 32
+        assert all(c in "0123456789abcdef" for c in relay.token)
+
+    _serve(_RelayStubSession(), check)
+
+    first = _RelayStubSession()
+    second = _RelayStubSession()
+    tokens = []
+
+    async def collect(relay, port):
+        tokens.append(relay.token)
+
+    _serve(first, collect)
+    _serve(second, collect)
+    assert tokens[0] != tokens[1]
+
+
+def test_relay_stops_listening_after_exit():
+    async def main():
+        async with taskbridge.Relay(_RelayStubSession()) as relay:
+            port = relay._server.sockets[0].getsockname()[1]
+        with pytest.raises(ConnectionRefusedError):
+            await asyncio.open_connection("127.0.0.1", port)
+
+    asyncio.run(main())
+
+
+# --- exec / read_file / write_file happy paths ----------------------------
+
+
+def test_relay_exec_happy_path():
+    session = _RelayStubSession()
+    session.exec_result = {
+        "ok": True,
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit_code": 0,
+        "type": "result",
+        "id": "7",
+    }
+
+    async def check(relay, port):
+        body = json.dumps({"command": "echo hi", "timeout_sec": 5}).encode()
+        status, headers, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", body
+        )
+        assert status == 200
+        assert headers["Content-Type"] == "application/json"
+        result = json.loads(payload)
+        assert result == {
+            "ok": True,
+            "stdout": "hi\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+        # _route strips the protocol's type/id keys from the result.
+        assert "type" not in result and "id" not in result
+        assert session.calls == [("exec", "echo hi", 5)]
+        # The relay answers one request per connection and stays up.
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", body
+        )
+        assert status == 200
+        assert json.loads(payload)["ok"] is True
+
+    _serve(session, check)
+
+
+def test_relay_exec_uses_default_timeout():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        status, _, _ = await _raw_request(
+            port, "POST", f"/{relay.token}/exec", b'{"command": "echo hi"}'
+        )
+        assert status == 200
+        assert session.calls == [("exec", "echo hi", 120)]
+
+    _serve(session, check)
+
+
+def test_relay_read_file_happy_path():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        body = json.dumps({"path": "notes.txt"}).encode()
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/read_file", body
+        )
+        assert status == 200
+        result = json.loads(payload)
+        assert result["ok"] is True
+        assert base64.b64decode(result["content_b64"]) == b"file\n"
+        assert session.calls == [("read_result", "notes.txt")]
+
+    _serve(session, check)
+
+
+def test_relay_write_file_happy_path():
+    session = _RelayStubSession()
+
+    async def check(relay, port):
+        body = json.dumps(
+            {
+                "path": "out.txt",
+                "content_b64": base64.b64encode(b"hello").decode(),
+                "append": True,
+            }
+        ).encode()
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/write_file", body
+        )
+        assert status == 200
+        assert json.loads(payload) == {"ok": True, "size": 5}
+        assert session.calls == [("write_file", "out.txt", b"hello", True)]
+        # "" writes an empty file, without append.
+        body = json.dumps({"path": "empty.txt", "content_b64": ""}).encode()
+        status, _, payload = await _raw_request(
+            port, "POST", f"/{relay.token}/write_file", body
+        )
+        assert status == 200
+        assert json.loads(payload) == {"ok": True, "size": 0}
+        assert session.calls[-1] == ("write_file", "empty.txt", b"", False)
+
+    _serve(session, check)
