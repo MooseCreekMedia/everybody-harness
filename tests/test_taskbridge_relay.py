@@ -12,8 +12,10 @@ involved. Run with:
 import asyncio
 import base64
 import json
+import socket
 
 import pytest
+from websockets.asyncio.client import connect as _ws_connect
 
 import taskbridge
 from taskbridge import TaskError
@@ -501,6 +503,95 @@ def test_relay_mcp_url_quoted_server_name_matches():
         assert session.calls[0][0] == "http"
 
     _serve(session, check)
+
+
+# --- serve_forever / run ---------------------------------------------------
+
+
+def _free_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def test_serve_forever_serves_a_task_over_websocket():
+    async def main():
+        async def handler(session):
+            return "done!"
+
+        port = _free_port()
+        server = asyncio.create_task(taskbridge.serve_forever(handler, port))
+        for _ in range(100):
+            try:
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                writer.close()
+                await writer.wait_closed()
+                break
+            except ConnectionRefusedError:
+                await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("serve_forever never started listening")
+        async with _ws_connect(f"ws://127.0.0.1:{port}") as ws:
+            await ws.send(json.dumps({"type": "task", "instruction": "hi"}))
+            reply = json.loads(await ws.recv())
+            assert reply == {"type": "done", "final_message": "done!"}
+        server.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await server
+
+    asyncio.run(main())
+
+
+def test_run_swallows_keyboard_interrupt(monkeypatch):
+    seen = []
+
+    def fake_run(coro):
+        seen.append(coro)
+        coro.close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(asyncio, "run", fake_run)
+    assert taskbridge.run(lambda session: "x", port=8765) is None
+    assert len(seen) == 1
+    assert seen[0].cr_code.co_name == "serve_forever"
+
+
+# --- MCPClient.call_tool ---------------------------------------------------
+
+
+def test_mcp_call_tool_returns_the_rpc_result():
+    seen: dict = {}
+
+    class _HttpOnlySession:
+        async def http(self, url, method, headers, body, timeout_sec=120):
+            request = json.loads(body)
+            seen["request"] = request
+            reply_body = json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request["id"],
+                    "result": {"content": [{"type": "text", "text": "ok"}]},
+                }
+            ).encode()
+            return {
+                "status": 200,
+                "headers": {},
+                "body": reply_body,
+                "truncated": False,
+            }
+
+    client = taskbridge.MCPClient(
+        _HttpOnlySession(), "https://mcp.example.com/sse"
+    )
+    result = asyncio.run(client.call_tool("greet", {"name": "world"}))
+    assert result == {"content": [{"type": "text", "text": "ok"}]}
+    assert seen["request"]["method"] == "tools/call"
+    assert seen["request"]["params"] == {
+        "name": "greet",
+        "arguments": {"name": "world"},
+    }
 
 
 # --- _handle error mapping -------------------------------------------------
