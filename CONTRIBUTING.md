@@ -34,6 +34,6 @@ values in use.)
 - Keep the harness minimal: the project's value is a small, readable
   agent loop. A new configuration knob needs its reason stated in the
   PR description.
-- Checks stay green; new pure helpers get unit tests in `tests/`.
+- Checks stay green; new behavior gets tests in `tests/`.
 - The backlog lives in `ROADMAP.md` and the issue tracker; pick from
   there first.
