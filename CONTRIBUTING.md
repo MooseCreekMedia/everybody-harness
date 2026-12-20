@@ -6,19 +6,24 @@ person. Contributions are welcome; expectations are plain.
 ## Setup
 
 ```bash
-pip install -r requirements.txt pytest
+pip install -r requirements.txt pytest coverage
 ```
 
 ## Checks
 
 CI (`.github/workflows/smoke.yml`) installs the pinned dependencies,
-compiles both modules, imports them, runs the unit tests, and runs the
-scripted example end to end on every push and pull request. Run the same
-checks locally before opening a PR:
+compiles both modules, imports them, runs the unit tests under
+coverage, enforces the per-file coverage floor (taskbridge.py 100%,
+serve.py 99% — serve's one uncovered line is the `__main__` boot,
+proven by the subprocess boot test instead of by coverage), and runs
+the scripted example end to end on every push and pull request. Run
+the same checks locally before opening a PR:
 
 ```bash
 python -m py_compile serve.py taskbridge.py
-MODEL_NAME=smoke-test OPENAI_API_KEY=dummy python -m pytest tests/ -q
+MODEL_NAME=smoke-test OPENAI_API_KEY=dummy python -m coverage run -m pytest tests/ -q
+python -m coverage report --include=taskbridge.py --fail-under=100
+python -m coverage report --include=serve.py --fail-under=99
 python examples/scripted_solve.py & SOLVER_PID=$!
 python examples/taskbridge_client.py
 kill $SOLVER_PID
