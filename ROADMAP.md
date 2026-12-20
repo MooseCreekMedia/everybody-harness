@@ -201,13 +201,19 @@ small series, and each lands only with its checks green.
       `serve.py`'s constants — none of `taskbridge.py`'s nine limits
       appeared. All three fixed from the code. Dec 19, 2026.
 
-## Later
-
-- [ ] **CI enforces the coverage floor.** Evidence: coverage is
+- [x] **CI enforces the coverage floor.** Evidence: coverage is
       what refills this roadmap — the Dec 18 and Dec 19 sessions
       both worked from a coverage run — but the smoke workflow never
-      measures it, so a future push that drops coverage would still
-      pass CI. Needs a threshold decision first: `taskbridge.py`
-      100% and `serve.py` 99% as measured today, with the entry
-      point's line proven by the subprocess boot test instead of by
-      coverage (it runs outside the measuring process).
+      measured it, so a future push that dropped coverage would still
+      pass CI. The workflow now runs the unit tests under `coverage
+      run` and fails unless `taskbridge.py` is at 100% and
+      `serve.py` at 99% (serve's one uncovered line is the
+      `__main__` boot, proven by the subprocess boot test instead of
+      by coverage). The gate was proven to bite before landing:
+      `--fail-under=100` on `serve.py` exits 2. README and
+      CONTRIBUTING describe the check as it is now. Dec 20, 2026.
+
+## Later
+
+Nothing pending — the list refills from a fresh coverage run and a
+docs-vs-code read at the next session.
