@@ -17,10 +17,13 @@ dummy credentials are needed for these tests.
 
 import asyncio
 import base64
+import json
 import os
+import socket
 import sys
 
 import pytest
+from websockets.asyncio.server import serve
 
 sys.path.insert(
     0, os.path.join(os.path.dirname(__file__), "..", "examples")
@@ -292,6 +295,61 @@ def test_exec_without_a_command_raises(tmp_path):
   async def main():
     with pytest.raises(KeyError):
       await box.exec({"timeout_sec": 10})
+
+  asyncio.run(main())
+
+
+# --- run() failure exits ------------------------------------------------
+#
+# The success exit (0) is covered by the scripted end-to-end run in CI;
+# these tests pin down the three ways run() returns 1, over a stub server
+# that answers the task instead of a real solver.
+
+
+def _free_port() -> int:
+  with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    return sock.getsockname()[1]
+
+
+async def _run_against(handler, sandbox_root):
+  port = _free_port()
+  async with serve(handler, "127.0.0.1", port):
+    return await taskbridge_client.run(
+        f"ws://127.0.0.1:{port}", sandbox_root
+    )
+
+
+def test_run_returns_1_on_an_error_frame(tmp_path):
+  async def handler(ws):
+    await ws.recv()  # the task
+    await ws.send(json.dumps({"type": "error", "message": "boom"}))
+
+  async def main():
+    assert await _run_against(handler, tmp_path / "sandbox") == 1
+
+  asyncio.run(main())
+
+
+def test_run_returns_1_when_the_server_closes_without_done(tmp_path):
+  async def handler(ws):
+    await ws.recv()  # the task; then close without a done frame
+
+  async def main():
+    assert await _run_against(handler, tmp_path / "sandbox") == 1
+
+  asyncio.run(main())
+
+
+def test_run_returns_1_when_output_txt_is_missing(tmp_path):
+  async def handler(ws):
+    await ws.recv()  # the task
+    await ws.send(
+        json.dumps({"type": "done", "final_message": "wrote nothing"})
+    )
+
+  async def main():
+    assert await _run_against(handler, tmp_path / "sandbox") == 1
 
   asyncio.run(main())
 
