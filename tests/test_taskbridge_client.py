@@ -208,6 +208,94 @@ def test_write_file_overwrites_by_default(tmp_path):
   asyncio.run(main())
 
 
+# --- Sandbox.exec() ----------------------------------------------------
+
+
+def test_exec_returns_exit_code_and_output(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    result = await box.exec({"command": "echo hi", "timeout_sec": 10})
+    assert result == {
+        "ok": True,
+        "exit_code": 0,
+        "output": "hi\n",
+        "truncated": False,
+        "timed_out": False,
+    }
+
+  asyncio.run(main())
+
+
+def test_exec_reports_a_nonzero_exit(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    result = await box.exec({"command": "exit 3", "timeout_sec": 10})
+    assert result["ok"] is True
+    assert result["exit_code"] == 3
+    assert result["timed_out"] is False
+
+  asyncio.run(main())
+
+
+def test_exec_merges_stderr_into_output(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    result = await box.exec(
+        {"command": "echo out; echo err >&2", "timeout_sec": 10}
+    )
+    assert result["output"] == "out\nerr\n"
+
+  asyncio.run(main())
+
+
+def test_exec_kills_a_command_past_its_timeout(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    result = await box.exec({"command": "sleep 5", "timeout_sec": 1})
+    assert result["timed_out"] is True
+    assert result["exit_code"] != 0
+
+  asyncio.run(main())
+
+
+def test_exec_zero_timeout_means_the_default(tmp_path):
+  # timeout_sec 0 falls back to 120, so a 2-second command still finishes.
+  box = Sandbox(tmp_path)
+
+  async def main():
+    result = await box.exec({"command": "sleep 2", "timeout_sec": 0})
+    assert result["timed_out"] is False
+    assert result["exit_code"] == 0
+
+  asyncio.run(main())
+
+
+def test_exec_truncates_long_output(tmp_path, monkeypatch):
+  box = Sandbox(tmp_path)
+  monkeypatch.setattr(taskbridge_client, "MAX_OUTPUT_CHARS", 5)
+
+  async def main():
+    result = await box.exec({"command": "echo 0123456789", "timeout_sec": 10})
+    assert result["output"] == "01234"
+    assert result["truncated"] is True
+
+  asyncio.run(main())
+
+
+def test_exec_without_a_command_raises(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    with pytest.raises(KeyError):
+      await box.exec({"timeout_sec": 10})
+
+  asyncio.run(main())
+
+
 # --- _short() ----------------------------------------------------------
 
 
