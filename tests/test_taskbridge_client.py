@@ -20,6 +20,7 @@ import base64
 import json
 import os
 import socket
+import subprocess
 import sys
 
 import pytest
@@ -377,6 +378,23 @@ def test_run_returns_1_when_output_txt_is_missing(tmp_path):
     assert await _run_against(handler, tmp_path / "sandbox") == 1
 
   asyncio.run(main())
+
+
+# --- main() entry point ------------------------------------------------
+
+
+def test_client_help_exits_zero():
+  # The argparse wiring in main() is otherwise untested; --help proves
+  # the entry point runs and documents its --url / --sandbox options.
+  client = os.path.join(
+      os.path.dirname(__file__), "..", "examples", "taskbridge_client.py"
+  )
+  result = subprocess.run(
+      [sys.executable, client, "--help"], capture_output=True, text=True
+  )
+  assert result.returncode == 0
+  assert "--url" in result.stdout
+  assert "--sandbox" in result.stdout
 
 
 # --- _short() ----------------------------------------------------------
