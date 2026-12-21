@@ -102,6 +102,112 @@ def test_inside_refuses_an_absolute_path_outside(tmp_path):
     box._inside("/etc/passwd")
 
 
+# --- Sandbox.read_file() / write_file() ---------------------------------
+
+
+def test_read_file_round_trips_bytes(tmp_path):
+  box = Sandbox(tmp_path)
+  (tmp_path / "input.txt").write_bytes(b"hello\x00world")
+
+  async def main():
+    result = await box.read_file({"path": "input.txt"})
+    assert result == {
+        "ok": True,
+        "size": 11,
+        "truncated": False,
+        "content_b64": base64.b64encode(b"hello\x00world").decode(),
+    }
+
+  asyncio.run(main())
+
+
+def test_read_file_reports_truncation_over_the_limit(tmp_path, monkeypatch):
+  box = Sandbox(tmp_path)
+  (tmp_path / "big.txt").write_bytes(b"0123456789")
+  monkeypatch.setattr(taskbridge_client, "MAX_READ_BYTES", 3)
+
+  async def main():
+    result = await box.read_file({"path": "big.txt"})
+    assert result == {
+        "ok": True,
+        "size": 10,
+        "truncated": True,
+        "content_b64": "",
+    }
+
+  asyncio.run(main())
+
+
+def test_read_file_missing_file_raises(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    with pytest.raises(FileNotFoundError):
+      await box.read_file({"path": "nope.txt"})
+
+  asyncio.run(main())
+
+
+def test_write_file_creates_and_reports_size(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    result = await box.write_file({
+        "path": "out.txt",
+        "content_b64": base64.b64encode(b"abc").decode(),
+    })
+    assert result == {"ok": True, "size": 3}
+    assert (tmp_path / "out.txt").read_bytes() == b"abc"
+
+  asyncio.run(main())
+
+
+def test_write_file_creates_parent_directories(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    await box.write_file({
+        "path": "sub/dir/out.txt",
+        "content_b64": base64.b64encode(b"x").decode(),
+    })
+    assert (tmp_path / "sub" / "dir" / "out.txt").read_bytes() == b"x"
+
+  asyncio.run(main())
+
+
+def test_write_file_appends_when_asked(tmp_path):
+  box = Sandbox(tmp_path)
+
+  async def main():
+    await box.write_file({
+        "path": "out.txt",
+        "content_b64": base64.b64encode(b"ab").decode(),
+    })
+    result = await box.write_file({
+        "path": "out.txt",
+        "content_b64": base64.b64encode(b"cd").decode(),
+        "append": True,
+    })
+    assert result == {"ok": True, "size": 4}
+    assert (tmp_path / "out.txt").read_bytes() == b"abcd"
+
+  asyncio.run(main())
+
+
+def test_write_file_overwrites_by_default(tmp_path):
+  box = Sandbox(tmp_path)
+  (tmp_path / "out.txt").write_bytes(b"longer old content")
+
+  async def main():
+    await box.write_file({
+        "path": "out.txt",
+        "content_b64": base64.b64encode(b"new").decode(),
+    })
+    assert (tmp_path / "out.txt").read_bytes() == b"new"
+
+  asyncio.run(main())
+
+
 # --- _short() ----------------------------------------------------------
 
 
