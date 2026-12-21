@@ -341,6 +341,31 @@ def test_run_returns_1_when_the_server_closes_without_done(tmp_path):
   asyncio.run(main())
 
 
+def test_run_reports_a_failing_sandbox_call_instead_of_crashing(tmp_path):
+  # A read_file for a missing file must reach the harness as ok: false
+  # (the client's docstring: errors are "reported to the harness, not
+  # hidden"), not kill the client.
+  seen = {}
+
+  async def handler(ws):
+    await ws.recv()  # the task
+    await ws.send(json.dumps(
+        {"type": "read_file", "id": 7, "path": "nope.txt"}
+    ))
+    seen["result"] = json.loads(await ws.recv())
+    # Then close without done, so run() ends with 1.
+
+  async def main():
+    assert await _run_against(handler, tmp_path / "sandbox") == 1
+    result = seen["result"]
+    assert result["type"] == "result"
+    assert result["id"] == 7
+    assert result["ok"] is False
+    assert "FileNotFoundError" in result["error"]
+
+  asyncio.run(main())
+
+
 def test_run_returns_1_when_output_txt_is_missing(tmp_path):
   async def handler(ws):
     await ws.recv()  # the task
