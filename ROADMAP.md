@@ -213,34 +213,23 @@ small series, and each lands only with its checks green.
       `--fail-under=100` on `serve.py` exits 2. README and
       CONTRIBUTING describe the check as it is now. Dec 20, 2026.
 
+- [x] **Tests for the example client.** Evidence: the client's
+      sandbox-confinement promise, its count recomputation, and its
+      failure exits were exercised only by the happy-path end-to-end
+      run. Now `tests/test_taskbridge_client.py`, 33 tests:
+      `expected_report()` and `_short()`; `Sandbox._inside()`
+      refusing `../` and absolute escapes; `read_file()` /
+      `write_file()` truncation, append, and parent creation;
+      `exec()` exit codes, stderr merge, timeout kill, output
+      truncation; `run()` returning 1 on an error frame, a close
+      without `done`, and a missing `output.txt` — plus two branches
+      found while writing those: a failing sandbox call is reported
+      to the harness as `ok: false` instead of crashing the client,
+      and a `--help` smoke test for the entry point. Test count
+      216 → 249, all passing locally. README's `tests/` row synced
+      to the checks as they are now. Dec 21, 2026.
+
 ## Later
 
-- [ ] **Tests for the example client's pure helpers.**
-      Evidence: `expected_report()` is the independent recomputation
-      the whole walkthrough's pass/fail rests on, and `_short()`
-      truncates every printed frame — yet neither has a test; the
-      only exercise is the happy-path end-to-end run, which never
-      feeds them a different fixture or a long frame. Now tests in
-      `tests/test_taskbridge_client.py`.
-- [ ] **Tests for `Sandbox._inside()` path confinement.** Evidence:
-      the client docstring promises `read_file` / `write_file` are
-      confined to the sandbox and `_inside()` "refuses anything
-      outside it", but no test probes a `../` escape, an absolute
-      path outside the sandbox, or a symlink-style `..` — a
-      regression would silently serve files outside the sandbox.
-- [ ] **Tests for `Sandbox.read_file()` and `write_file()`.**
-      Evidence: the truncated-read branch (over 10 MB), append mode,
-      and parent-directory creation have no tests; the walkthrough
-      only ever reads the 69-byte fixture and writes one fresh file.
-- [ ] **Tests for `Sandbox.exec()`.** Evidence: exit-code
-      passthrough, the timeout kill (`timed_out`), and output
-      truncation at `MAX_OUTPUT_CHARS` have no tests; the
-      walkthrough only runs commands that succeed quickly. The
-      timeout clamp (1..600 s, default 120) is the client's side of
-      the protocol's timeout rule and is likewise unproven.
-- [ ] **Tests for `run()`'s failure exits.** Evidence: `run()`
-      returns 1 on an error frame, on a close without `done`, and
-      on a missing/mismatched `output.txt`, but the end-to-end run
-      only exercises the success exit (0). Needs a stub WebSocket
-      server in the test, answering the task with an error frame, a
-      bare close, and a `done` with no file written.
+Nothing pending — the list refills from a fresh coverage run and a
+docs-vs-code read at the next session.
