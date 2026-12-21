@@ -66,6 +66,42 @@ def test_expected_report_matches_the_shipped_fixture():
     )
 
 
+# --- Sandbox._inside() -------------------------------------------------
+
+
+def test_inside_resolves_a_plain_path(tmp_path):
+  box = Sandbox(tmp_path)
+  assert box._inside("input.txt") == tmp_path / "input.txt"
+
+
+def test_inside_resolves_a_nested_path(tmp_path):
+  box = Sandbox(tmp_path)
+  assert box._inside("sub/dir/out.txt") == tmp_path / "sub" / "dir" / "out.txt"
+
+
+def test_inside_allows_the_root_itself(tmp_path):
+  box = Sandbox(tmp_path)
+  assert box._inside(".") == tmp_path
+
+
+def test_inside_refuses_a_parent_escape(tmp_path):
+  box = Sandbox(tmp_path)
+  with pytest.raises(ValueError, match="escapes the sandbox"):
+    box._inside("../escape.txt")
+
+
+def test_inside_refuses_a_nested_parent_escape(tmp_path):
+  box = Sandbox(tmp_path)
+  with pytest.raises(ValueError, match="escapes the sandbox"):
+    box._inside("sub/../../escape.txt")
+
+
+def test_inside_refuses_an_absolute_path_outside(tmp_path):
+  box = Sandbox(tmp_path)
+  with pytest.raises(ValueError, match="escapes the sandbox"):
+    box._inside("/etc/passwd")
+
+
 # --- _short() ----------------------------------------------------------
 
 
