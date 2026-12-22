@@ -388,6 +388,29 @@ def test_run_prints_log_and_usage_frames_and_continues(tmp_path, capsys):
   assert '"input_tokens": 10' in out
 
 
+def test_run_returns_1_when_the_harness_goes_quiet(tmp_path, monkeypatch, capsys):
+  # The 150-second task budget is the client's own timeout: shorten only
+  # that one call (websockets uses asyncio.timeout internally with other
+  # values, which pass through unchanged) and a server that never answers
+  # must end the run with 1 instead of hanging.
+  real_timeout = asyncio.timeout
+
+  def fast_timeout(seconds):
+    return real_timeout(0.05 if seconds == 150 else seconds)
+
+  monkeypatch.setattr(asyncio, "timeout", fast_timeout)
+
+  async def handler(ws):
+    await ws.recv()  # the task; then answer nothing
+    await asyncio.sleep(1)
+
+  async def main():
+    assert await _run_against(handler, tmp_path / "sandbox") == 1
+
+  asyncio.run(main())
+  assert "timed out waiting for the harness" in capsys.readouterr().out
+
+
 def test_run_returns_1_when_output_txt_is_missing(tmp_path):
   async def handler(ws):
     await ws.recv()  # the task
