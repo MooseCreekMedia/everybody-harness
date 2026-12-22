@@ -342,8 +342,7 @@ def test_run_returns_1_when_the_server_closes_without_done(tmp_path):
   asyncio.run(main())
 
 
-def test_run_reports_a_failing_sandbox_call_instead_of_crashing(tmp_path):
-  # A read_file for a missing file must reach the harness as ok: false
+def test_run_reports_a_failing_sandbox_call_instead_of_crashing(tmp_path):  # A read_file for a missing file must reach the harness as ok: false
   # (the client's docstring: errors are "reported to the harness, not
   # hidden"), not kill the client.
   seen = {}
@@ -365,6 +364,28 @@ def test_run_reports_a_failing_sandbox_call_instead_of_crashing(tmp_path):
     assert "FileNotFoundError" in result["error"]
 
   asyncio.run(main())
+
+
+def test_run_prints_log_and_usage_frames_and_continues(tmp_path, capsys):
+  # Log and usage frames are informational: the client prints them and
+  # keeps waiting for the done frame.
+  async def handler(ws):
+    await ws.recv()  # the task
+    await ws.send(json.dumps({"type": "log", "text": "working..."}))
+    await ws.send(json.dumps(
+        {"type": "usage", "input_tokens": 10, "output_tokens": 5}
+    ))
+    await ws.send(
+        json.dumps({"type": "done", "final_message": "wrote nothing"})
+    )
+
+  async def main():
+    assert await _run_against(handler, tmp_path / "sandbox") == 1
+
+  asyncio.run(main())
+  out = capsys.readouterr().out
+  assert "<-- log: working..." in out
+  assert '"input_tokens": 10' in out
 
 
 def test_run_returns_1_when_output_txt_is_missing(tmp_path):
