@@ -498,6 +498,40 @@ def test_client_help_exits_zero():
   assert "--sandbox" in result.stdout
 
 
+def test_main_passes_parsed_args_to_run(monkeypatch, tmp_path):
+  # main() parses --url / --sandbox and exits with run()'s status; patch
+  # run() so no server is needed.
+  seen = {}
+
+  async def fake_run(url, sandbox_root):
+    seen["url"] = url
+    seen["sandbox"] = sandbox_root
+    return 0
+
+  monkeypatch.setattr(taskbridge_client, "run", fake_run)
+  monkeypatch.setattr(sys, "argv", [
+      "taskbridge_client.py",
+      "--url", "ws://127.0.0.1:9999",
+      "--sandbox", str(tmp_path / "box"),
+  ])
+  with pytest.raises(SystemExit) as exc:
+    taskbridge_client.main()
+  assert exc.value.code == 0
+  assert seen["url"] == "ws://127.0.0.1:9999"
+  assert seen["sandbox"] == tmp_path / "box"
+
+
+def test_main_exits_with_run_failure_status(monkeypatch):
+  async def fake_run(url, sandbox_root):
+    return 1
+
+  monkeypatch.setattr(taskbridge_client, "run", fake_run)
+  monkeypatch.setattr(sys, "argv", ["taskbridge_client.py"])
+  with pytest.raises(SystemExit) as exc:
+    taskbridge_client.main()
+  assert exc.value.code == 1
+
+
 # --- _short() ----------------------------------------------------------
 
 
