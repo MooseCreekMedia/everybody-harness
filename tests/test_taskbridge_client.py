@@ -300,11 +300,11 @@ def test_exec_without_a_command_raises(tmp_path):
   asyncio.run(main())
 
 
-# --- run() failure exits ------------------------------------------------
+# --- run() exits -------------------------------------------------------
 #
-# The success exit (0) is covered by the scripted end-to-end run in CI;
-# these tests pin down the three ways run() returns 1, over a stub server
-# that answers the task instead of a real solver.
+# These tests pin down run()'s exits over a stub server that answers the
+# task instead of a real solver: the success exit (0) and the ways it
+# returns 1.
 
 
 def _free_port() -> int:
@@ -319,6 +319,42 @@ async def _run_against(handler, sandbox_root):
     return await taskbridge_client.run(
         f"ws://127.0.0.1:{port}", sandbox_root
     )
+
+
+def test_run_returns_0_when_output_txt_matches(tmp_path):
+  # The solver side is faked: the stub writes output.txt itself with the
+  # counts recomputed from the fixture independently of expected_report(),
+  # then sends done. run() must accept the run with 0.
+  fixture = (
+      os.path.join(
+          os.path.dirname(__file__), "..", "examples", "fixture", "input.txt"
+      )
+  )
+  with open(fixture, encoding="utf-8") as fh:
+    text = fh.read()
+  words = text.split()
+  report = (
+      f"lines: {len(text.splitlines())}\n"
+      f"words: {len(words)}\n"
+      f"unique: {len(set(words))}\n"
+  )
+
+  async def handler(ws):
+    await ws.recv()  # the task
+    await ws.send(json.dumps({
+        "type": "write_file", "id": 3, "path": "output.txt",
+        "content_b64": base64.b64encode(report.encode()).decode(),
+    }))
+    result = json.loads(await ws.recv())
+    assert result["ok"] is True
+    await ws.send(
+        json.dumps({"type": "done", "final_message": "counts written"})
+    )
+
+  async def main():
+    assert await _run_against(handler, tmp_path / "sandbox") == 0
+
+  asyncio.run(main())
 
 
 def test_run_returns_1_on_an_error_frame(tmp_path):
