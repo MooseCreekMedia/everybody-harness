@@ -231,21 +231,31 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **Tests for `run()`'s remaining branches in the example client.**
-      Evidence: coverage (Dec 22, 2026) shows
+- [x] **Tests for `run()`'s remaining branches in the example client.**
+      Evidence: coverage (Dec 22, 2026) showed
       `examples/taskbridge_client.py` at 88% — lines 126, 171, 173,
-      180-182, 191-192, 198-207 never ran: the sandbox-recreate
-      `rmtree`, the `log` / `usage` frame prints, the 150-second
-      timeout exit, the `output.txt` match returning 0, and `main()`'s
-      argument parsing. The success exit is currently proven only by
-      the scripted end-to-end run in CI, not by a unit test.
-- [ ] **CI enforces the coverage floor for the example client.**
-      Evidence: the smoke workflow's floor covers only `taskbridge.py`
+      180-182, 191-192, 198-207 never ran. Now
+      `tests/test_taskbridge_client.py`, 6 new tests: the
+      sandbox-recreate `rmtree` wiping a stale `output.txt`, the
+      `log` / `usage` frame prints, the 150-second timeout exit (the
+      timeout shortened only for that call), the `output.txt` match
+      returning 0 (counts recomputed from the fixture independently
+      of `expected_report()`), and `main()` passing parsed
+      `--url` / `--sandbox` through and exiting with `run()`'s
+      status. Test count 249 → 255. `taskbridge_client.py` coverage
+      88% → 99% (only the `__main__` line remains, proven by the
+      `--help` subprocess test). Dec 22, 2026.
+- [x] **CI enforces the coverage floor for the example client.**
+      Evidence: the smoke workflow's floor covered only `taskbridge.py`
       (100%) and `serve.py` (99%); `examples/taskbridge_client.py`
-      is measured by the same coverage run but has no floor, so a
-      push that dropped its coverage would still pass CI. Once the
-      `run()` / `main()` tests above land, the client should sit at
-      99% (its one uncovered line is the `__main__` boot, proven by
-      the `--help` subprocess test) and the floor should say so.
-      README and CONTRIBUTING describe the floor as it is now and
-      need the same sync.
+      was measured by the same coverage run but had no floor. The
+      workflow now fails unless the client is at 99% (its one
+      uncovered line is the `__main__` boot, proven by the `--help`
+      subprocess test). The gate was proven to bite before landing:
+      `--fail-under=100` on the client exits 2. README and
+      CONTRIBUTING describe the floor as it is now. Dec 22, 2026.
+
+## Later
+
+Nothing pending — the list refills from a fresh coverage run and a
+docs-vs-code read at the next session.
