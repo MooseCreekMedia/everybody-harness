@@ -380,6 +380,27 @@ def test_run_returns_1_when_output_txt_is_missing(tmp_path):
   asyncio.run(main())
 
 
+def test_run_recreates_a_sandbox_that_already_exists(tmp_path):
+  # run() wipes the sandbox before planting input.txt, so a stale
+  # output.txt from an earlier run cannot pass the check by accident.
+  sandbox = tmp_path / "sandbox"
+  sandbox.mkdir()
+  (sandbox / "output.txt").write_text("stale counts\n")
+
+  async def handler(ws):
+    await ws.recv()  # the task
+    await ws.send(
+        json.dumps({"type": "done", "final_message": "wrote nothing"})
+    )
+
+  async def main():
+    assert await _run_against(handler, sandbox) == 1
+    assert not (sandbox / "output.txt").exists()
+    assert (sandbox / "input.txt").exists()
+
+  asyncio.run(main())
+
+
 # --- main() entry point ------------------------------------------------
 
 
