@@ -257,5 +257,27 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-Nothing pending — the list refills from a fresh coverage run and a
-docs-vs-code read at the next session.
+- [ ] **Tests for the scripted solver.** Evidence:
+      `examples/scripted_solve.py` is the only Python file in the
+      repo with no tests and no coverage measurement at all — its
+      counting, writing, and final-message behavior is exercised only
+      by the happy-path end-to-end run in CI. Its `solve()` is
+      testable against a fake session, and its `__main__` boot is
+      unproven outside that same run (the `serve.py` boot-test
+      pattern applies).
+- [ ] **CI enforces the coverage floor for the scripted solver.**
+      Evidence: the smoke workflow's floor covers `taskbridge.py`
+      (100%), `serve.py` (99%), and
+      `examples/taskbridge_client.py` (99%);
+      `examples/scripted_solve.py` is measured by no floor — it does
+      not appear in the coverage report at all. Set the floor to the
+      measured value once the solver tests land (its one uncovered
+      line will be the `__main__` boot, proven by the boot test
+      instead of by coverage). The compile step should cover the
+      example files too — it currently compiles only `serve.py` and
+      `taskbridge.py`, so a syntax error in an example surfaces only
+      at the later end-to-end step.
+- [ ] **Docs synced to the checks as they are.** Evidence: once the
+      solver floor lands, README's CI sentence and CONTRIBUTING's
+      floor list and local-check commands still describe the old
+      three-file floor.
