@@ -17,8 +17,8 @@ jobs:
       - name: Install the pinned dependencies (plus pytest and coverage for the unit tests)
         run: pip install -r requirements.txt pytest coverage
 
-      - name: Compile both modules
-        run: python -m py_compile serve.py taskbridge.py
+      - name: Compile the modules and the examples
+        run: python -m py_compile serve.py taskbridge.py examples/taskbridge_client.py examples/scripted_solve.py
 
       # serve.py reads MODEL_NAME at import time and builds its API client at
       # module level; the evaluator supplies the real values. Dummy values
@@ -37,17 +37,21 @@ jobs:
 
       # The coverage floor: a push that drops coverage still used to pass
       # CI, and coverage is what refills the roadmap. Per-file floors,
-      # measured 2026-12-22: taskbridge.py 100%, serve.py 99%,
-      # examples/taskbridge_client.py 99% — serve's and the client's one
-      # uncovered line each is the __main__ boot, which runs in a
-      # subprocess outside the measuring process and is proven instead
-      # by the boot test in tests/test_harness_units.py and the --help
-      # test in tests/test_taskbridge_client.py.
+      # measured 2026-12-23: taskbridge.py 100%, serve.py 99%,
+      # examples/taskbridge_client.py 99%, examples/scripted_solve.py
+      # 94% — serve's, the client's, and the solver's one uncovered line
+      # each is the __main__ boot, which runs in a subprocess outside the
+      # measuring process and is proven instead by the boot test in
+      # tests/test_harness_units.py, the --help test in
+      # tests/test_taskbridge_client.py, and the boot test in
+      # tests/test_scripted_solve.py. (The solver's floor is 94, not 99,
+      # because the file has only 18 statements: 17 of 18 is 94%.)
       - name: Coverage floor
         run: |
           python -m coverage report --include=taskbridge.py --fail-under=100
           python -m coverage report --include=serve.py --fail-under=99
           python -m coverage report --include=examples/taskbridge_client.py --fail-under=99
+          python -m coverage report --include=examples/scripted_solve.py --fail-under=94
 
       # The scripted walkthrough in examples/WALKTHROUGH.md is the only
       # end-to-end exercise of the taskbridge protocol in the repo; run it
