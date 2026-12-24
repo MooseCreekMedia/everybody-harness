@@ -22,7 +22,9 @@ wrote against them.
 
 ## Prerequisites
 
-- Python 3.10 or newer.
+- Python 3.11 or newer. The client bounds the run with
+  `asyncio.timeout`, which was added in 3.11; on 3.10 it fails
+  before sending anything.
 - The repo's pinned dependencies (the walkthrough itself needs only
   `websockets`, but install the repo set):
 
