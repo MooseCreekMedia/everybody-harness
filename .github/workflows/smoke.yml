@@ -7,12 +7,19 @@ on:
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    # The walkthrough promises Python 3.11 or newer, so the smoke job
+    # runs on the floor version as well as the version the harness
+    # ships on — a 3.12-only API slipping in must fail CI, not a user
+    # on 3.11.
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install the pinned dependencies (plus pytest and coverage for the unit tests)
         run: pip install -r requirements.txt pytest coverage
@@ -67,3 +74,4 @@ jobs:
             sleep 1
           done
           python examples/taskbridge_client.py
+
