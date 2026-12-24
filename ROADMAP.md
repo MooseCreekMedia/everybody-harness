@@ -286,8 +286,8 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **Fix the walkthrough's Python version floor.** Evidence:
-      `examples/WALKTHROUGH.md` says "Python 3.10 or newer", but
+- [x] **Fix the walkthrough's Python version floor.** Evidence:
+      `examples/WALKTHROUGH.md` said "Python 3.10 or newer", but
       `examples/taskbridge_client.py:162` bounds the run with
       `async with asyncio.timeout(150)` — and `asyncio.timeout`
       was added in Python 3.11, so on 3.10 the client dies with
@@ -295,10 +295,14 @@ small series, and each lands only with its checks green.
       the repo already uses `asyncio.wait_for`, and the pinned
       dependencies allow 3.10 (`openai` >= 3.10, `websockets` >=
       3.9), so the 3.11 floor comes from that one call alone. The
-      fix is the doc (3.10 → 3.11), and CI should run the smoke
-      job on 3.11 as well as 3.12 so the floor version is actually
-      exercised instead of only asserted.
+      doc now says 3.11 or newer with the reason, and CI runs the
+      smoke job on 3.11 as well as 3.12 so the floor version is
+      actually exercised. All four product files parse as 3.11
+      (checked with `ast.parse(..., feature_version=(3, 11))`).
+      Dec 24, 2026.
 
-Nothing else pending — the list refills from a fresh coverage run and a
+## Later
+
+Nothing pending — the list refills from a fresh coverage run and a
 docs-vs-code read at the next session.
 
