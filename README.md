@@ -54,7 +54,7 @@ Long tool results are also middle-truncated at 20,000 characters (`RESULT_CHARS`
 Because the OpenAI SDK reads `OPENAI_BASE_URL` and `OPENAI_API_KEY` (which the evaluator sets for every model), you can switch models just by changing `model_api` in `submission.yaml`.
 
 - For models with smaller context windows, set a lower `MAX_OUTPUT_TOKENS` (default `32000`) under `env:` in `submission.yaml`.
-- To try it locally, set `model_api: gemini/gemini-3.8-flash` and put `GEMINI_API_KEY` in your environment or `--env-file`. That entry runs locally only; submit it with a `google-cloud/<id>` model.
+- To try it locally, set `MODEL_NAME=gemini-3.8-flash` and put your Gemini key in `OPENAI_API_KEY`, with `OPENAI_BASE_URL` set to Gemini's OpenAI-compatible endpoint (details in `examples/local-run.md`); `model_api: gemini/gemini-3.8-flash` in `submission.yaml` is only for artifacts you later submit. That entry runs locally only; submit it with a `google-cloud/<id>` model.
 - Always generate your `artifacts/` with the same `model_api` you submit.
 
 To keep the code small, this harness omits task MCP tools (so `kit check` prints a warning at the `mcp` stage), streaming, and compaction into notes (it only cuts old tool results once the context is full).
