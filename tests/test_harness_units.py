@@ -811,6 +811,28 @@ def test_trace_file_defaults_to_none_when_env_unset(monkeypatch):
     assert _trace_flag_in_fresh_interpreter({}) == "None"
 
 
+# MODEL_NAME is the other import-time env read, and local-run.md documents
+# it as required: the import must fail loudly when it is missing, so a
+# local run with only a key set dies at startup instead of later, mid-task.
+def test_model_name_is_required_at_import_time():
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ)
+    env.pop("MODEL_NAME", None)
+    env["OPENAI_API_KEY"] = "smoke-test"
+    proc = subprocess.run(
+        [sys.executable, "-c", "import serve"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc.returncode != 0
+    assert "KeyError: 'MODEL_NAME'" in proc.stderr
+
+
 # --- __main__: the shipped entry point boots --------------------------------
 #
 # serve.py's only uncovered line was the `if __name__ == "__main__"` block:
