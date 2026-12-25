@@ -11,23 +11,25 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## 2. Point `submission.yaml` at the local model entry
+## 2. Set the three variables the run actually reads
 
-In `submission.yaml`, set:
-
-```yaml
-model_api: gemini/gemini-3.8-flash
-```
-
-and put your key in the environment:
+`serve.py` reads `MODEL_NAME` at import time and builds its client from
+the OpenAI SDK's variables — it never reads `submission.yaml` (that file
+is for the evaluator's submit path). For a Gemini model, point the SDK
+at Google's OpenAI-compatible endpoint with your Gemini API key:
 
 ```bash
-export GEMINI_API_KEY=<your key>
+export MODEL_NAME=gemini-3.8-flash
+export OPENAI_API_KEY=<your Gemini API key from Google AI Studio>
+export OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 ```
 
-The `google-cloud/<id>` model entry in the shipped `submission.yaml` is the
-sponsored endpoint used for submitted runs and needs no key; the
-`gemini/<id>` form above is the local equivalent. **Submit with the same
+Your Gemini key goes in `OPENAI_API_KEY` — the OpenAI SDK reads that
+variable, not `GEMINI_API_KEY`. The `google-cloud/<id>` model entry in
+the shipped `submission.yaml` is the sponsored endpoint used for
+submitted runs and needs no key; the `gemini/<id>` form is the local
+equivalent, so if you later submit artifacts from this local run, set
+`model_api: gemini/gemini-3.8-flash` there. **Submit with the same
 `model_api` you generated your `artifacts/` with** — do not mix them.
 
 ## 3. Start the server
