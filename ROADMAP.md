@@ -303,6 +303,33 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-Nothing pending — the list refills from a fresh coverage run and a
-docs-vs-code read at the next session.
+- [ ] **Fix `local-run.md`'s Gemini setup: it names a key variable
+      nothing reads, and never sets `MODEL_NAME`.** Evidence: step 2
+      says `export GEMINI_API_KEY=<your key>` and step 3 runs `python
+      serve.py`, but no code reads `GEMINI_API_KEY` — it appears only
+      in README.md and local-run.md. `serve.py:98` builds
+      `openai.AsyncOpenAI()` with no arguments, so the SDK reads
+      `OPENAI_API_KEY` / `OPENAI_BASE_URL`. Following the doc literally
+      crashes at import with `OpenAIError: Missing credentials...
+      set the OPENAI_API_KEY...` (reproduced Dec 25, 2026). The doc
+      also never sets `MODEL_NAME`, which `serve.py:30` reads as
+      `os.environ["MODEL_NAME"]` — unset, the import dies with
+      `KeyError: 'MODEL_NAME'` (reproduced Dec 25, 2026). The fix
+      names the three variables the run actually needs —
+      `MODEL_NAME=gemini-3.8-flash`, `OPENAI_API_KEY` holding the
+      Gemini key, `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`
+      (Google's OpenAI-compatible endpoint, verified Dec 25, 2026) —
+      and says `model_api` in `submission.yaml` is the kit's submit
+      path, not what `serve.py` reads.
+- [ ] **Fix README's local-run line: same wrong key name.**
+      Evidence: line 57 tells the reader to "put `GEMINI_API_KEY` in
+      your environment" for a local run — the same crash as the
+      local-run.md item above. Fix to match local-run.md once it is
+      corrected.
+- [ ] **Test: `serve.py` fails to import without `MODEL_NAME`.**
+      Evidence: the import-time `KeyError` is a hard requirement
+      local-run.md now documents, and no test pins it — the same
+      class as the Dec 16 import-time `HARNESS_TRACE_FILE` test. One
+      fresh-interpreter subprocess test asserting the import dies
+      with `KeyError: 'MODEL_NAME'`.
 
