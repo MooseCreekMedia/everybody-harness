@@ -564,6 +564,56 @@ def test_solve_stops_nudging_at_max_nudges(monkeypatch, tmp_path):
     assert len([r for r in records if r["event"] == "nudge"]) == 3
 
 
+# --- solve(): the trace closes on cancellation -----------------------------
+#
+# A run cancelled at the deadline — the normal end of a timed-out task
+# under an evaluator — used to leave its trace ending at the last
+# tool_call / usage event with no closing record: reproduced Dec 26,
+# 2026 with a fake client blocked in create(), the trace held only
+# ['run_start']. solve() now emits a `cancelled` event carrying the
+# latest summary and re-raises, so taskbridge's cancellation semantics
+# are unchanged.
+
+
+def test_solve_traces_cancelled_and_keeps_latest_summary(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    tool_call = {
+        "id": "1",
+        "type": "function",
+        "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+    }
+    entered = asyncio.Event()
+    calls = {"n": 0}
+
+    async def create(**kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _Reply(
+                "worked so far", tool_calls=[tool_call], finish="tool_calls"
+            )
+        entered.set()
+        await asyncio.sleep(3600)  # never answers; cancellation lands here
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+
+    async def main():
+        task = asyncio.create_task(serve.solve(session))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    records = _trace_lines(target)
+    assert [r["event"] for r in records] == [
+        "run_start", "usage", "tool_call", "tool_result", "cancelled",
+    ]
+    assert records[-1]["final_message"] == "worked so far"
+    assert records[-1]["chars"] == len("worked so far")
+
+
 # --- solve(): the minutes-left annotation on tool results -----------------
 #
 # serve.py:421-424 never ran under coverage: after each tool result, the
