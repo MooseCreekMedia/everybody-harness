@@ -338,7 +338,7 @@ small series, and each lands only with its checks green.
       passing locally. Dec 25, 2026.
 
 
-- [ ] **Trace closes on a cancelled run (`cancelled` event).**
+- [x] **Trace closes on a cancelled run (`cancelled` event).**
       Evidence: a run cancelled at the deadline — the normal end of a
       timed-out task under an evaluator — leaves its trace ending at
       the last `tool_call` / `usage` event with no closing record
@@ -347,11 +347,23 @@ small series, and each lands only with its checks green.
       only). A trace reader cannot tell that run from a killed
       process. `solve()` should catch `asyncio.CancelledError`, emit a
       `cancelled` event carrying the latest summary, and re-raise so
-      `taskbridge`'s cancellation semantics are unchanged.
-- [ ] **Trace closes on a failed run (`error` event).** Evidence:
+      `taskbridge`'s cancellation semantics are unchanged. Done
+      Dec 26, 2026: `solve()`'s loop is wrapped in
+      `try/except asyncio.CancelledError`, emitting `cancelled` with
+      `chars` and the latest `final_message`, then re-raising; one
+      test cancels a fake-client run mid-call and asserts the trace
+      ends `... tool_result, cancelled` with the summary kept. Test
+      count 261 → 262.
+- [x] **Trace closes on a failed run (`error` event).** Evidence:
       the same class as the item above: a non-retryable model error
       (reproduced Dec 26, 2026 with a 403 `APIError` — `recover()`
       returns `False`, `solve()` re-raises, trace events were
       `['run_start']` only) also leaves the trace open. `solve()`
       should emit an `error` event carrying the error and the latest
-      summary before the exception propagates.
+      summary before the exception propagates. Done Dec 26, 2026: a
+      second handler emits `error` with the truncated error string,
+      `chars`, and the latest `final_message`, then re-raises; one
+      test raises a 403 `APIError` and asserts the trace ends
+      `run_start, error` with the summary kept. Test count
+      262 → 263. CONFIGURATION.md and the `serve.py` trace comment
+      now list all eleven events.
