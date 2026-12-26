@@ -327,101 +327,109 @@ async def solve(session: taskbridge.Session) -> str:
   ]
   # head: the start of an answer cut off at the output limit
   nudges, head, waits = 0, "", iter(RETRY_WAITS)
-  while True:
-    left = session.time_left()  # None when the task has no time limit
-    wrap_up = left is not None and left < WRAP_UP_SEC
-    if wrap_up and messages[-1:] != [WRAP_UP]:  # asked once, also on a retry
-      messages.append(dict(WRAP_UP))
-      trace_event("wrap_up", seconds_left=left)
-    try:  # a call still running when the wrap-up starts is stopped
-      reply = await asyncio.wait_for(
-          client.chat.completions.create(
-              model=MODEL,
-              messages=marked(messages),
-              tools=TOOLS,
-              tool_choice="none" if wrap_up else "auto",
-              reasoning_effort=EFFORT,
-              max_completion_tokens=MAX_OUTPUT_TOKENS,
-          ),
-          None if left is None or wrap_up else left - WRAP_UP_SEC,
-      )
-    except asyncio.TimeoutError:
-      continue
-    except openai.APIError as exc:
-      if await recover(session, messages, exc, waits, WRAP_UP_SEC):
-        continue
-      raise
-    waits = iter(RETRY_WAITS)
-    if reply.usage:
-      details = getattr(reply.usage, "prompt_tokens_details", None)
-      await session.usage(
-          MODEL,
-          reply.usage.prompt_tokens,
-          reply.usage.completion_tokens,
-          getattr(details, "cached_tokens", 0) or 0,
-      )
-      trace_event(
-          "usage",
-          model=MODEL,
-          input_tokens=reply.usage.prompt_tokens,
-          output_tokens=reply.usage.completion_tokens,
-          cache_read_tokens=getattr(details, "cached_tokens", 0) or 0,
-      )
-    message, cut = (
-        reply.choices[0].message,
-        reply.choices[0].finish_reason == "length",
-    )
-    text = head + (message.content or "")
-    if text:
-      # what taskbridge sends if the time runs out first
-      session.final_message = text
-    # Send the message back as the endpoint returned it: Gemini refuses a tool
-    # call that comes back without its thought signature, which is one of the
-    # endpoint's own fields.
-    turn = message.model_dump(exclude_none=True)
-    if wrap_up or not message.tool_calls:
-      if wrap_up or (message.content and not cut) or nudges == MAX_NUDGES:
-        trace_event(
-            "final",
-            chars=len(session.final_message),
-            final_message=session.final_message,
+  try:
+    while True:
+      left = session.time_left()  # None when the task has no time limit
+      wrap_up = left is not None and left < WRAP_UP_SEC
+      if wrap_up and messages[-1:] != [WRAP_UP]:  # asked once, also on a retry
+        messages.append(dict(WRAP_UP))
+        trace_event("wrap_up", seconds_left=left)
+      try:  # a call still running when the wrap-up starts is stopped
+        reply = await asyncio.wait_for(
+            client.chat.completions.create(
+                model=MODEL,
+                messages=marked(messages),
+                tools=TOOLS,
+                tool_choice="none" if wrap_up else "auto",
+                reasoning_effort=EFFORT,
+                max_completion_tokens=MAX_OUTPUT_TOKENS,
+            ),
+            None if left is None or wrap_up else left - WRAP_UP_SEC,
         )
-        return session.final_message
-      nudges, head = nudges + 1, text
-      trace_event("nudge", count=nudges, reason="length" if cut else "empty")
-      if message.content:  # cut off at the output limit
-        messages.append(turn)
-      messages.append({
-          "role": "user",
-          "content": (
-              "Your reply was cut off; continue where it stopped."
-              if cut
-              else "Continue the task, and finish with your summary."
-          ),
-      })
-      continue
-    nudges, head = 0, ""
-    messages.append(turn)
-    for call in turn["tool_calls"]:
-      await session.log(
-          f"{call['function']['name']} {call['function']['arguments'][:200]}"
+      except asyncio.TimeoutError:
+        continue
+      except openai.APIError as exc:
+        if await recover(session, messages, exc, waits, WRAP_UP_SEC):
+          continue
+        raise
+      waits = iter(RETRY_WAITS)
+      if reply.usage:
+        details = getattr(reply.usage, "prompt_tokens_details", None)
+        await session.usage(
+            MODEL,
+            reply.usage.prompt_tokens,
+            reply.usage.completion_tokens,
+            getattr(details, "cached_tokens", 0) or 0,
+        )
+        trace_event(
+            "usage",
+            model=MODEL,
+            input_tokens=reply.usage.prompt_tokens,
+            output_tokens=reply.usage.completion_tokens,
+            cache_read_tokens=getattr(details, "cached_tokens", 0) or 0,
+        )
+      message, cut = (
+          reply.choices[0].message,
+          reply.choices[0].finish_reason == "length",
       )
-      trace_event(
-          "tool_call",
-          tool=call["function"]["name"],
-          arguments=call["function"]["arguments"][:200],
-      )
-      content = await run_tool(session, call["function"])
-      trace_event(
-          "tool_result", tool=call["function"]["name"], chars=len(content)
-      )
-      messages.append(
-          {"role": "tool", "tool_call_id": call["id"], "content": content}
-      )
-    if left is not None:
-      messages[-1][
-          "content"
-      ] += f"\n[{int(session.time_left() // 60)} minutes left]"
+      text = head + (message.content or "")
+      if text:
+        # what taskbridge sends if the time runs out first
+        session.final_message = text
+      # Send the message back as the endpoint returned it: Gemini refuses a tool
+      # call that comes back without its thought signature, which is one of the
+      # endpoint's own fields.
+      turn = message.model_dump(exclude_none=True)
+      if wrap_up or not message.tool_calls:
+        if wrap_up or (message.content and not cut) or nudges == MAX_NUDGES:
+          trace_event(
+              "final",
+              chars=len(session.final_message),
+              final_message=session.final_message,
+          )
+          return session.final_message
+        nudges, head = nudges + 1, text
+        trace_event("nudge", count=nudges, reason="length" if cut else "empty")
+        if message.content:  # cut off at the output limit
+          messages.append(turn)
+        messages.append({
+            "role": "user",
+            "content": (
+                "Your reply was cut off; continue where it stopped."
+                if cut
+                else "Continue the task, and finish with your summary."
+            ),
+        })
+        continue
+      nudges, head = 0, ""
+      messages.append(turn)
+      for call in turn["tool_calls"]:
+        await session.log(
+            f"{call['function']['name']} {call['function']['arguments'][:200]}"
+        )
+        trace_event(
+            "tool_call",
+            tool=call["function"]["name"],
+            arguments=call["function"]["arguments"][:200],
+        )
+        content = await run_tool(session, call["function"])
+        trace_event(
+            "tool_result", tool=call["function"]["name"], chars=len(content)
+        )
+        messages.append(
+            {"role": "tool", "tool_call_id": call["id"], "content": content}
+        )
+      if left is not None:
+        messages[-1][
+            "content"
+        ] += f"\n[{int(session.time_left() // 60)} minutes left]"
+  except asyncio.CancelledError:
+    trace_event(
+        "cancelled",
+        chars=len(session.final_message),
+        final_message=session.final_message,
+    )
+    raise
 
 
 if __name__ == "__main__":
