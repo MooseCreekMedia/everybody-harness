@@ -60,9 +60,10 @@ MAX_NUDGES = 3
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 # Optional structured run trace: when HARNESS_TRACE_FILE names a path, one
 # JSON object per event (run start, tool calls and results, retries, context
-# trims, nudges, per-call usage, the final message) is appended to that file
-# as JSON Lines. Unset (the default), nothing is written. Point it next to
-# the task artifacts, e.g. artifacts/run-trace.jsonl.
+# trims, nudges, per-call usage, the final message — and `cancelled` or
+# `error` closing the trace when the run ends that way) is appended to that
+# file as JSON Lines. Unset (the default), nothing is written. Point it next
+# to the task artifacts, e.g. artifacts/run-trace.jsonl.
 TRACE_FILE = os.environ.get("HARNESS_TRACE_FILE") or None
 
 
