@@ -337,3 +337,21 @@ small series, and each lands only with its checks green.
       with `KeyError: 'MODEL_NAME'`. Test count 260 → 261, all
       passing locally. Dec 25, 2026.
 
+
+- [ ] **Trace closes on a cancelled run (`cancelled` event).**
+      Evidence: a run cancelled at the deadline — the normal end of a
+      timed-out task under an evaluator — leaves its trace ending at
+      the last `tool_call` / `usage` event with no closing record
+      (reproduced Dec 26, 2026: fake client blocked in `create()`,
+      `solve()` cancelled mid-call, trace events were `['run_start']`
+      only). A trace reader cannot tell that run from a killed
+      process. `solve()` should catch `asyncio.CancelledError`, emit a
+      `cancelled` event carrying the latest summary, and re-raise so
+      `taskbridge`'s cancellation semantics are unchanged.
+- [ ] **Trace closes on a failed run (`error` event).** Evidence:
+      the same class as the item above: a non-retryable model error
+      (reproduced Dec 26, 2026 with a 403 `APIError` — `recover()`
+      returns `False`, `solve()` re-raises, trace events were
+      `['run_start']` only) also leaves the trace open. `solve()`
+      should emit an `error` event carrying the error and the latest
+      summary before the exception propagates.
