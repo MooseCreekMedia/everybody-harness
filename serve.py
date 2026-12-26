@@ -430,6 +430,14 @@ async def solve(session: taskbridge.Session) -> str:
         final_message=session.final_message,
     )
     raise
+  except openai.APIError as exc:
+    trace_event(
+        "error",
+        error=str(exc)[:200],
+        chars=len(session.final_message),
+        final_message=session.final_message,
+    )
+    raise
 
 
 if __name__ == "__main__":
