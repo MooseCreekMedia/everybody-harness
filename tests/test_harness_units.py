@@ -446,10 +446,13 @@ def test_solve_retries_after_model_call_timeout(monkeypatch, tmp_path):
     result = asyncio.run(serve.solve(session))
     assert result == "done summary"
     assert calls[0] == 2
-    # The timed-out call leaves no trace event of its own.
-    assert [r["event"] for r in _trace_lines(target)] == [
-        "run_start", "usage", "final",
+    # The timed-out call is retried at once and the retry is recorded,
+    # so the trace shows the run retried instead of looking clean.
+    records = _trace_lines(target)
+    assert [r["event"] for r in records] == [
+        "run_start", "retry", "usage", "final",
     ]
+    assert records[1]["reason"] == "timeout"
 
 
 def _api_error(status=None):
