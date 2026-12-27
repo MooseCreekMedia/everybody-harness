@@ -367,3 +367,29 @@ small series, and each lands only with its checks green.
       `run_start, error` with the summary kept. Test count
       262 → 263. CONFIGURATION.md and the `serve.py` trace comment
       now list all eleven events.
+
+## Later
+
+- [ ] **Trace records a timed-out model call's retry (`retry`
+      event).** Evidence: `solve()`'s `except asyncio.TimeoutError`
+      path (`serve.py`, the `continue` after `wait_for`) retries the
+      call with no trace event of its own — the Dec 18 test
+      `test_solve_retries_after_model_call_timeout` pins the
+      sequence `['run_start', 'usage', 'final']` and comments "The
+      timed-out call leaves no trace event of its own." But
+      CONFIGURATION.md says the trace records retries, and the Dec 26
+      trace-closing work established that a trace reader should be
+      able to reconstruct the run: a run with one timeout retry is
+      currently indistinguishable from a clean run, and the retry
+      count is under-reported. `solve()` should emit a `retry` event
+      (with `reason="timeout"`, no wait — the retry is immediate)
+      on that path, and the test should assert the sequence
+      `['run_start', 'retry', 'usage', 'final']`. The event list
+      stays at eleven; CONFIGURATION.md should note the retry event
+      has two sources.
+- [ ] **Fix README's `serve.py` line count: 428 is stale.**
+      Evidence: README line 8 says "428 lines in `serve.py`"; the
+      file is 445 lines as of Dec 27, 2026 (`wc -l`, counted this
+      session) — the Dec 26 trace-closing handlers added 17 lines
+      after the Dec 15 correction set the number to 428. Same class
+      as the Dec 15 fix; count from the file, don't guess.
