@@ -370,7 +370,7 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **Trace records a timed-out model call's retry (`retry`
+- [x] **Trace records a timed-out model call's retry (`retry`
       event).** Evidence: `solve()`'s `except asyncio.TimeoutError`
       path (`serve.py`, the `continue` after `wait_for`) retries the
       call with no trace event of its own — the Dec 18 test
@@ -381,15 +381,19 @@ small series, and each lands only with its checks green.
       trace-closing work established that a trace reader should be
       able to reconstruct the run: a run with one timeout retry is
       currently indistinguishable from a clean run, and the retry
-      count is under-reported. `solve()` should emit a `retry` event
-      (with `reason="timeout"`, no wait — the retry is immediate)
-      on that path, and the test should assert the sequence
-      `['run_start', 'retry', 'usage', 'final']`. The event list
-      stays at eleven; CONFIGURATION.md should note the retry event
-      has two sources.
-- [ ] **Fix README's `serve.py` line count: 428 is stale.**
+      count is under-reported. Done Dec 27, 2026: `solve()` emits a
+      `retry` event with `reason="timeout"` on that path (no wait —
+      the retry is immediate); the test now asserts the sequence
+      `['run_start', 'retry', 'usage', 'final']` and the
+      `reason="timeout"` field. The event list stays at eleven;
+      CONFIGURATION.md notes the retry event's two sources.
+      Commits 2f04d734 (code), 6e92e41b (test), 2a94e9c2 (docs).
+- [x] **Fix README's `serve.py` line count: 428 is stale.**
       Evidence: README line 8 says "428 lines in `serve.py`"; the
       file is 445 lines as of Dec 27, 2026 (`wc -l`, counted this
       session) — the Dec 26 trace-closing handlers added 17 lines
       after the Dec 15 correction set the number to 428. Same class
-      as the Dec 15 fix; count from the file, don't guess.
+      as the Dec 15 fix; count from the file, don't guess. Done
+      Dec 27, 2026: README now says 449 lines — the timeout-retry
+      commit added 4 lines after the count was taken. Commit
+      f4fea826.
