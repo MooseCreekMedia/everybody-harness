@@ -348,6 +348,10 @@ async def solve(session: taskbridge.Session) -> str:
             None if left is None or wrap_up else left - WRAP_UP_SEC,
         )
       except asyncio.TimeoutError:
+        # The call was cut short by the wrap-up deadline and is retried
+        # at once (as the wrap-up call): record it like any other retry
+        # so the trace shows the run retried, not just that it finished.
+        trace_event("retry", reason="timeout")
         continue
       except openai.APIError as exc:
         if await recover(session, messages, exc, waits, WRAP_UP_SEC):
