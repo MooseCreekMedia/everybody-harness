@@ -400,7 +400,7 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **Trace closes on any other run-ending error (`error` event).**
+- [x] **Trace closes on any other run-ending error (`error` event).**
       Evidence: CONFIGURATION.md promises "every run's trace has a
       closing record", but `solve()`'s outer handlers cover only
       `asyncio.CancelledError` (`cancelled`) and `openai.APIError`
@@ -413,4 +413,13 @@ small series, and each lands only with its checks green.
       `APIError` handler, emit an `error` event carrying the
       truncated error string and the latest summary, and re-raise —
       `CancelledError` is a `BaseException`, so cancellation
-      semantics are unchanged.
+      semantics are unchanged. Done Dec 28, 2026: the generic
+      handler landed (19258143) with two tests (8c897d6b) — the
+      RuntimeError case now closes `['run_start', 'error']`, the
+      empty-choices case `['run_start', 'usage', 'error']`, both
+      keeping the latest summary. CONFIGURATION.md's `error` wording
+      widened to match (22b9b0b0); README's `serve.py` line count
+      went stale again at 449, corrected to 462 (d4316f99). Test
+      count 263 → 265. Coverage unchanged: `taskbridge.py` 100%,
+      `serve.py` 99% (the `__main__` line only), client 99%,
+      solver 94%.
