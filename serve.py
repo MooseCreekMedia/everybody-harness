@@ -443,6 +443,19 @@ async def solve(session: taskbridge.Session) -> str:
         final_message=session.final_message,
     )
     raise
+  except Exception as exc:
+    # Anything else escaping the loop — a malformed reply, a transport
+    # failure that is not an APIError, a bug in a tool call — ends the
+    # run too: close the trace the same way, so a reader can tell it
+    # from a killed process. CancelledError is a BaseException, so it
+    # still reaches the handler above, not this one.
+    trace_event(
+        "error",
+        error=str(exc)[:200],
+        chars=len(session.final_message),
+        final_message=session.final_message,
+    )
+    raise
 
 
 if __name__ == "__main__":
