@@ -647,6 +647,59 @@ def test_solve_traces_error_and_keeps_latest_summary(monkeypatch, tmp_path):
     assert records[-1]["chars"] == len("partial summary")
 
 
+# --- solve(): the trace closes on any other run-ending error --------------
+#
+# The same class as the item above: solve() only handled CancelledError
+# and APIError, so any other exception escaping the loop left the trace
+# open (reproduced Dec 28, 2026 with a fake client — a RuntimeError from
+# the model call left the trace at ['run_start'], and a reply with an
+# empty choices list raised IndexError and left it at ['run_start',
+# 'usage']). solve() now emits an `error` event for any other exception
+# too, carrying the error and the latest summary before re-raising.
+
+
+def test_solve_traces_unexpected_error_and_keeps_latest_summary(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+
+    async def create(**kwargs):
+        raise RuntimeError("boom: transport died")
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+    session.final_message = "partial summary"
+    with pytest.raises(RuntimeError, match="boom: transport died"):
+        asyncio.run(serve.solve(session))
+    records = _trace_lines(target)
+    assert [r["event"] for r in records] == ["run_start", "error"]
+    assert records[-1]["error"] == "boom: transport died"
+    assert records[-1]["final_message"] == "partial summary"
+    assert records[-1]["chars"] == len("partial summary")
+
+
+def test_solve_traces_malformed_reply_with_empty_choices(monkeypatch, tmp_path):
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+
+    class _EmptyChoices:
+        usage = _Usage()
+        choices = []
+
+    async def create(**kwargs):
+        return _EmptyChoices()
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+    session.final_message = "partial summary"
+    with pytest.raises(IndexError):
+        asyncio.run(serve.solve(session))
+    records = _trace_lines(target)
+    assert [r["event"] for r in records] == ["run_start", "usage", "error"]
+    assert records[-1]["error"] == "list index out of range"
+    assert records[-1]["final_message"] == "partial summary"
+    assert records[-1]["chars"] == len("partial summary")
+
+
 # --- solve(): the minutes-left annotation on tool results -----------------
 #
 # serve.py:421-424 never ran under coverage: after each tool result, the
