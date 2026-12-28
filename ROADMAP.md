@@ -397,3 +397,20 @@ small series, and each lands only with its checks green.
       Dec 27, 2026: README now says 449 lines — the timeout-retry
       commit added 4 lines after the count was taken. Commit
       f4fea826.
+
+## Later
+
+- [ ] **Trace closes on any other run-ending error (`error` event).**
+      Evidence: CONFIGURATION.md promises "every run's trace has a
+      closing record", but `solve()`'s outer handlers cover only
+      `asyncio.CancelledError` (`cancelled`) and `openai.APIError`
+      (`error`) — any other exception escaping the loop leaves the
+      trace open. Reproduced Dec 28, 2026 with a fake client: a
+      `RuntimeError` from the model call left the trace at
+      `['run_start']`, and a reply with an empty `choices` list
+      raised `IndexError` and left it at `['run_start', 'usage']`.
+      `solve()` should catch a plain `Exception` after the
+      `APIError` handler, emit an `error` event carrying the
+      truncated error string and the latest summary, and re-raise —
+      `CancelledError` is a `BaseException`, so cancellation
+      semantics are unchanged.
