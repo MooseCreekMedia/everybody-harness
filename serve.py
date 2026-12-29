@@ -210,9 +210,9 @@ async def run_tool(session: taskbridge.Session, fn: dict) -> str:
   Returns:
     The clipped tool output or error string to send back to the model.
   """
-  name = fn["name"]
+  name = fn.get("name")
   try:
-    args = json.loads(fn["arguments"] or "{}")
+    args = json.loads(fn.get("arguments") or "{}")
     if not isinstance(args, dict):
       raise TypeError("not a JSON object")
     fn["arguments"] = json.dumps(args, allow_nan=False)
