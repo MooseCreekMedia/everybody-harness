@@ -24,7 +24,7 @@ and `taskbridge.py`, changed by editing the file.
 | `WRAP_UP_SEC` | `240` | This long before the task deadline, any in-flight call is cancelled and the model is asked for its final summary. |
 | `RESULT_CHARS` | `20000` | A longer tool result has its middle cut, keeping the start and the end. |
 | `CUT_KEEP` | `1000` | When the endpoint reports the context is full, the older half of long tool results is trimmed to this many characters and the call is retried. |
-| `RETRY_WAITS` | `(5, 15, 30, 60, 120)` seconds | Backoff between retries once the SDK's own quick retries are exhausted; retries stop before the wrap-up deadline. |
+| `RETRY_WAITS` | `(5, 15, 30, 60, 120)` seconds | Backoff between retries once the SDK's own quick retries are exhausted; retries stop before the wrap-up deadline — a retry inside the wrap-up window is immediate, so the final summary still gets its chance. |
 | `MAX_NUDGES` | `3` | Times in a row an empty or truncated reply gets a "continue" nudge before the run stops. |
 
 ## Constants in `taskbridge.py`
