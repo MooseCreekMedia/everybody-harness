@@ -270,8 +270,11 @@ async def recover(
   ):
     return False
   left = session.time_left()
-  if left is not None and left > until:
-    wait = min(wait, left - until)
+  if left is not None:
+    # Never wait past the wrap-up deadline: once inside the wrap-up
+    # window the retry is immediate, so the final summary still gets
+    # its chance instead of the run sleeping through the deadline.
+    wait = min(wait, max(0, left - until))
   await session.log(
       f"model call failed ({str(exc)[:200]}); again in {wait:.0f} s"
   )
