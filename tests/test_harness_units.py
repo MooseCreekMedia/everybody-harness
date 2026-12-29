@@ -117,6 +117,13 @@ def test_marked_single_message_is_marked_once(monkeypatch):
     ]
 
 
+def test_marked_empty_list_returns_empty_for_claude(monkeypatch):
+    # An empty conversation used to raise IndexError ({0, len(out) - 1}
+    # indexes out[0]); there is nothing to mark, so it comes back empty.
+    monkeypatch.setattr(serve, "CACHE_MARK", True)
+    assert serve.marked([]) == []
+
+
 def test_marked_non_string_content_gets_top_level_mark(monkeypatch):
     monkeypatch.setattr(serve, "CACHE_MARK", True)
     messages = [
