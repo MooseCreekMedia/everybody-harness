@@ -798,6 +798,21 @@ def test_run_tool_read_and_write():
     assert out == "wrote 5 bytes to b.txt"
 
 
+def test_run_tool_missing_arguments_field_returns_error_string():
+    # Some endpoints omit "arguments" on an empty call; that used to
+    # raise KeyError out of run_tool() and end the run.
+    fn = {"name": "bash"}
+    out = asyncio.run(serve.run_tool(ToolSession(), fn))
+    assert out.startswith("error: ")
+    assert fn["arguments"] == "{}"
+
+
+def test_run_tool_missing_name_field_returns_error_string():
+    fn = {"arguments": "{}"}
+    out = asyncio.run(serve.run_tool(ToolSession(), fn))
+    assert out == "error: there is no tool named None"
+
+
 def test_run_tool_task_error_becomes_error_string():
     class FailingSession(ToolSession):
         async def exec(self, command, timeout_sec=120):
