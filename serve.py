@@ -177,7 +177,7 @@ def marked(messages: list) -> list:
   Returns:
     `messages` itself for other models, or the marked copy for Claude.
   """
-  if not CACHE_MARK:
+  if not CACHE_MARK or not messages:
     return messages
   out = list(messages)
   for i in {0, len(out) - 1}:
