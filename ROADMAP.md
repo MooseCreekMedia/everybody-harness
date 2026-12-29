@@ -426,35 +426,40 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **Cap the retry wait once the wrap-up window has started.**
+- [x] **Cap the retry wait once the wrap-up window has started.**
       Evidence: reproduced Dec 29, 2026 with a fake session — 30
       seconds left, a 429 error, scheduled wait 120 seconds:
-      `recover()` sleeps the full 120 seconds, past the task
-      deadline, so the retry never happens and the run is cancelled
-      mid-sleep instead. CONFIGURATION.md says retries stop before
-      the wrap-up deadline, but the cap (`min(wait, left - until)`)
-      only applies while `left > until`; inside the window there is
-      no cap at all. `recover()` should cap the wait at
-      `max(0, left - until)` whenever the time left is known, so a
-      retry inside the window is immediate and the final summary
-      still gets its chance. The Dec 18 test pinning the short wait
-      inside the window (`test_recover_keeps_short_wait_when_inside_
-      deadline`) asserts the old behavior and needs updating with
-      the fix.
-- [ ] **`run_tool()` must not crash on a tool call missing
+      `recover()` slept the full 120 seconds, past the task
+      deadline, so the retry never happened and the run was
+      cancelled mid-sleep instead. CONFIGURATION.md says retries
+      stop before the wrap-up deadline, but the cap
+      (`min(wait, left - until)`) only applied while `left > until`;
+      inside the window there was no cap at all. Done Dec 29, 2026:
+      `recover()` now caps the wait at `max(0, left - until)`
+      whenever the time left is known, so a retry inside the window
+      is immediate. Commits f9cfc106 (code), 428c5114 (tests — the
+      Dec 18 test pinning the short wait inside the window now
+      asserts the immediate retry, plus the 120 s / 30 s case),
+      6a2f9abc (CONFIGURATION.md noting the immediate retry).
+      Test count 265 → 266.
+- [x] **`run_tool()` must not crash on a tool call missing
       `arguments` or `name`.** Evidence: reproduced Dec 29, 2026 —
-      `{"name": "bash"}` with no `arguments` field raises
-      `KeyError: 'arguments'`, which escapes `solve()`'s loop as a
-      generic error and ends the run; a call with no `name` raises
+      `{"name": "bash"}` with no `arguments` field raised
+      `KeyError: 'arguments'`, which escaped `solve()`'s loop as a
+      generic error and ended the run; a call with no `name` raised
       `KeyError: 'name'` the same way. `run_tool()`'s docstring
       promises any tool failure is returned as an error string for
-      the model. Both fields should be read with `.get()`: a missing
-      `arguments` field is treated like invalid JSON, a missing
-      `name` falls through to the unknown-tool error string.
-- [ ] **`marked()` must not crash on an empty conversation for
+      the model. Done Dec 29, 2026: both fields are read with
+      `.get()` — a missing `arguments` field is treated like
+      invalid JSON (the call is rewritten to `"{}"` and the model
+      gets an error string), a missing `name` falls through to the
+      unknown-tool error string. Commits 69905d84 (code), 6d5fab2c
+      (tests). Test count 266 → 268.
+- [x] **`marked()` must not crash on an empty conversation for
       Claude.** Evidence: reproduced Dec 29, 2026 — with
-      `MODEL_NAME` containing `claude`, `marked([])` raises
+      `MODEL_NAME` containing `claude`, `marked([])` raised
       `IndexError` (`{0, len(out) - 1}` indexes `out[0]`).
       `solve()` never passes an empty list today, but the helper's
-      contract accepts any list. Return early when the list is
-      empty.
+      contract accepts any list. Done Dec 29, 2026: `marked()`
+      returns early when the list is empty. Commits 743f8c3e
+      (code), f2943a21 (test). Test count 268 → 269.
