@@ -893,14 +893,30 @@ def test_recover_caps_wait_at_wrap_up_deadline(monkeypatch, tmp_path):
     assert records[0]["wait_sec"] == 760
 
 
-def test_recover_keeps_short_wait_when_inside_deadline(monkeypatch):
+def test_recover_retries_immediately_inside_wrap_up_window(monkeypatch):
     sleeps = _record_sleep(monkeypatch)
     session = CappedSession(left=100)
     exc = _StatusError("slow down", 429)
-    # 100 s left is inside the 240 s wrap-up deadline, so no cap applies.
+    # 100 s left is inside the 240 s wrap-up deadline, so the wait is
+    # capped to zero: the retry is immediate, leaving the remaining
+    # time for the wrap-up call instead of sleeping through it.
     result = asyncio.run(serve.recover(session, [], exc, iter([5]), 240))
     assert result is True
-    assert sleeps == [5]
+    assert sleeps == [0]
+    assert session.logs == ["model call failed (slow down); again in 0 s"]
+
+
+def test_recover_long_wait_inside_window_does_not_outlast_deadline(
+    monkeypatch,
+):
+    sleeps = _record_sleep(monkeypatch)
+    session = CappedSession(left=30)
+    exc = _StatusError("slow down", 429)
+    # A 120 s scheduled wait with 30 s left used to sleep past the
+    # task deadline, so the retry never happened; it is immediate now.
+    result = asyncio.run(serve.recover(session, [], exc, iter([120]), 240))
+    assert result is True
+    assert sleeps == [0]
 
 
 # --- import-time HARNESS_TRACE_FILE --------------------------------------
