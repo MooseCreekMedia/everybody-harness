@@ -746,6 +746,108 @@ def test_solve_annotates_tool_result_with_minutes_left(monkeypatch, tmp_path):
     assert tool_message["content"] == "exit code 0\nlisted\n[60 minutes left]"
 
 
+# --- solve(): malformed tool calls and a passed deadline ------------------
+#
+# A non-conforming endpoint can return a tool call with a field missing
+# (model_dump(exclude_none=True) drops nulls). solve() used to index the
+# call dict directly and die with KeyError before run_tool() — whose
+# contract promises an error string for any tool failure — ever saw it.
+# And a deadline passing during the tool calls used to annotate the
+# result with negative minutes.
+
+
+def _solve_with_tool_call(monkeypatch, tmp_path, tool_call, session):
+    """Runs solve() against one tool-call reply, then a summary reply.
+
+    Returns (result, trace records, messages the second call received).
+    """
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    seen = []
+    queue = [
+        _Reply(None, tool_calls=[tool_call], finish="tool_calls"),
+        _Reply("done summary"),
+    ]
+
+    async def create(**kwargs):
+        seen.append(kwargs)
+        return queue.pop(0)
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    result = asyncio.run(serve.solve(session))
+    return result, _trace_lines(target), seen[1]["messages"]
+
+
+def test_solve_survives_tool_call_missing_arguments(monkeypatch, tmp_path):
+    tool_call = {"id": "1", "type": "function", "function": {"name": "bash"}}
+    result, records, messages = _solve_with_tool_call(
+        monkeypatch, tmp_path, tool_call, SolveSession()
+    )
+    assert result == "done summary"
+    assert [r["event"] for r in records] == [
+        "run_start", "usage", "tool_call", "tool_result", "usage", "final",
+    ]
+    tool_message = messages[-1]
+    assert tool_message["role"] == "tool"
+    assert tool_message["tool_call_id"] == "1"
+    assert tool_message["content"] == "error: KeyError: 'command'"
+
+
+def test_solve_survives_tool_call_missing_id(monkeypatch, tmp_path):
+    tool_call = {
+        "type": "function",
+        "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+    }
+    result, records, messages = _solve_with_tool_call(
+        monkeypatch, tmp_path, tool_call, SolveSession()
+    )
+    assert result == "done summary"
+    tool_message = messages[-1]
+    assert tool_message["role"] == "tool"
+    assert tool_message["tool_call_id"] == ""
+    assert tool_message["content"] == "exit code 0\nlisted"
+
+
+def test_solve_survives_tool_call_missing_function(monkeypatch, tmp_path):
+    tool_call = {"id": "1", "type": "function"}
+    result, records, messages = _solve_with_tool_call(
+        monkeypatch, tmp_path, tool_call, SolveSession()
+    )
+    assert result == "done summary"
+    tool_message = messages[-1]
+    assert tool_message["role"] == "tool"
+    assert tool_message["tool_call_id"] == "1"
+    assert tool_message["content"] == "error: there is no tool named None"
+
+
+class DeadlinePassingSession(TimedSession):
+    """300 s left at the loop check, past the deadline after the call."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def time_left(self):
+        self.calls += 1
+        return 300 if self.calls == 1 else -30
+
+
+def test_solve_clamps_minutes_left_at_zero(monkeypatch, tmp_path):
+    tool_call = {
+        "id": "1",
+        "type": "function",
+        "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+    }
+    result, records, messages = _solve_with_tool_call(
+        monkeypatch, tmp_path, tool_call, DeadlinePassingSession()
+    )
+    assert result == "done summary"
+    # The wrap-up message is appended after the tool message, so find
+    # the tool message by role rather than by position.
+    tool_message = [m for m in messages if m["role"] == "tool"][-1]
+    assert tool_message["content"] == "exit code 0\nlisted\n[0 minutes left]"
+
+
 # --- run_tool(): argument handling and error branches ---------------------
 
 
