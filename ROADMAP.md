@@ -463,3 +463,26 @@ small series, and each lands only with its checks green.
       contract accepts any list. Done Dec 29, 2026: `marked()`
       returns early when the list is empty. Commits 743f8c3e
       (code), f2943a21 (test). Test count 268 → 269.
+
+## Later
+
+- [ ] **`solve()` must not crash on a malformed tool call.**
+      Evidence: reproduced Dec 30, 2026 with a fake client — a
+      tool call missing `arguments` raises `KeyError:
+      'arguments'` from `solve()`'s own logging line, one missing
+      `id` raises `KeyError: 'id'` when the tool message is built,
+      and one missing `function` raises `KeyError: 'function'` —
+      all before `run_tool()` ever sees the call. That bypasses
+      the Dec 29 hardening of `run_tool()`, whose docstring
+      promises any tool failure is returned as an error string for
+      the model (`model_dump(exclude_none=True)` drops a `null`
+      field, so a non-conforming endpoint can produce exactly
+      these shapes). `solve()` should read the call with `.get()`
+      and defaults, so the model gets the error string and the run
+      continues.
+- [ ] **The minutes-left annotation must not go negative.**
+      Evidence: reproduced Dec 30, 2026 with a fake session —
+      300 seconds left at the loop check, the deadline passing
+      during the tool call, so the annotation appended to the tool
+      result reads `[-1 minutes left]`: wrong information fed to
+      the model. Clamp it at zero.
