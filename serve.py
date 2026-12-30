@@ -412,25 +412,32 @@ async def solve(session: taskbridge.Session) -> str:
       nudges, head = 0, ""
       messages.append(turn)
       for call in turn["tool_calls"]:
-        await session.log(
-            f"{call['function']['name']} {call['function']['arguments'][:200]}"
-        )
+        # A non-conforming endpoint can omit a field
+        # (model_dump(exclude_none=True) drops nulls): read the call
+        # defensively, so run_tool() still gets its chance to answer
+        # with an error string instead of the run dying here.
+        fn = call.get("function") or {}
+        args_text = fn.get("arguments") or ""
+        await session.log(f"{fn.get('name')} {args_text[:200]}")
         trace_event(
-            "tool_call",
-            tool=call["function"]["name"],
-            arguments=call["function"]["arguments"][:200],
+            "tool_call", tool=fn.get("name"), arguments=args_text[:200]
         )
-        content = await run_tool(session, call["function"])
+        content = await run_tool(session, fn)
         trace_event(
-            "tool_result", tool=call["function"]["name"], chars=len(content)
+            "tool_result", tool=fn.get("name"), chars=len(content)
         )
         messages.append(
-            {"role": "tool", "tool_call_id": call["id"], "content": content}
+            {
+                "role": "tool",
+                "tool_call_id": call.get("id") or "",
+                "content": content,
+            }
         )
       if left is not None:
-        messages[-1][
-            "content"
-        ] += f"\n[{int(session.time_left() // 60)} minutes left]"
+        # The deadline can pass during the tool calls: never tell the
+        # model it has negative minutes left.
+        minutes = max(0, int(session.time_left() // 60))
+        messages[-1]["content"] += f"\n[{minutes} minutes left]"
   except asyncio.CancelledError:
     trace_event(
         "cancelled",
