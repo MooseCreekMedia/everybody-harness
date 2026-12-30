@@ -466,7 +466,7 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **`solve()` must not crash on a malformed tool call.**
+- [x] **`solve()` must not crash on a malformed tool call.**
       Evidence: reproduced Dec 30, 2026 with a fake client — a
       tool call missing `arguments` raises `KeyError:
       'arguments'` from `solve()`'s own logging line, one missing
@@ -477,12 +477,19 @@ small series, and each lands only with its checks green.
       promises any tool failure is returned as an error string for
       the model (`model_dump(exclude_none=True)` drops a `null`
       field, so a non-conforming endpoint can produce exactly
-      these shapes). `solve()` should read the call with `.get()`
-      and defaults, so the model gets the error string and the run
-      continues.
-- [ ] **The minutes-left annotation must not go negative.**
+      these shapes). Done Dec 30, 2026: `solve()` reads the call
+      with `.get()` and defaults — a missing `arguments` becomes
+      `""` (so `run_tool()` answers `error: KeyError:
+      'command'`), a missing `id` becomes `""`, a missing
+      `function` becomes `{}` (`error: there is no tool named
+      None`) — and the run continues to the model's summary.
+      Commits 5c21011b (code), cc8376a7 (tests: three new tests,
+      one per missing field). Test count 269 → 273.
+- [x] **The minutes-left annotation must not go negative.**
       Evidence: reproduced Dec 30, 2026 with a fake session —
       300 seconds left at the loop check, the deadline passing
       during the tool call, so the annotation appended to the tool
       result reads `[-1 minutes left]`: wrong information fed to
-      the model. Clamp it at zero.
+      the model. Done Dec 30, 2026: clamped at zero in the same
+      code commit (5c21011b), with a test asserting `[0 minutes
+      left]` (cc8376a7).
