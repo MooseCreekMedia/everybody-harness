@@ -385,6 +385,30 @@ def test_solve_emits_full_trace_sequence(monkeypatch, tmp_path):
     assert records[-1]["final_message"] == "done summary"
 
 
+def test_solve_skips_usage_reporting_when_reply_has_none(monkeypatch, tmp_path):
+    # serve.py:364->379 never ran under branch coverage: every
+    # fake-client reply carries _Usage(), so a reply with usage=None
+    # — a model call that reports no token counts — has no test
+    # proving the run still completes with no usage frame and no
+    # usage trace event.
+    target = tmp_path / "trace.jsonl"
+    monkeypatch.setattr(serve, "TRACE_FILE", str(target))
+    reply = _Reply("done summary")
+    reply.usage = None
+
+    async def create(**kwargs):
+        return reply
+
+    monkeypatch.setattr(serve, "client", _fake_client(create))
+    session = SolveSession()
+    result = asyncio.run(serve.solve(session))
+    assert result == "done summary"
+    assert session.usage_calls == []
+    assert [r["event"] for r in _trace_lines(target)] == [
+        "run_start", "final",
+    ]
+
+
 # --- solve(): the wrap-up message when the deadline is near --------------
 #
 # serve.py:333-335 never ran under coverage: with under WRAP_UP_SEC left,
