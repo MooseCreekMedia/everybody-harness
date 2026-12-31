@@ -1786,12 +1786,16 @@ def test_session_cancel_returns_handler_answer_finished_in_grace_window():
     # waits 2 s after a cancel, but every cancel test has a handler that
     # outlives the wait, so the work.done() true side — the handler's
     # answer returned instead of "(stopped: time is up)" — has no test.
+    # The handler must still be running when the cancel lands (so
+    # _session takes the cancel branch), then finish inside the 2 s
+    # grace: it waits for the cancel, sleeps 0.5 s, and returns.
     ws = _SessionWs(
         _task_message(), frames=[(0.1, json.dumps({"type": "cancel"}))]
     )
 
     async def handler(session):
         await session.cancelled.wait()
+        await asyncio.sleep(0.5)
         return "late answer"
 
     _run(taskbridge._session(ws, handler))
