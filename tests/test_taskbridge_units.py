@@ -1097,6 +1097,50 @@ def test_session_read_close_fails_pending_requests():
         future.result()
 
 
+def test_session_read_ignores_result_for_already_done_future():
+    # taskbridge.py:159->139 never ran under branch coverage: _read()
+    # guards future.set_result with `if not future.done()`, but no test
+    # delivered a result for a future that already completed — an
+    # unguarded set_result would raise InvalidStateError and kill the
+    # reader.
+    async def drive():
+        ws = _FrameWs([
+            json.dumps({"type": "result", "id": "1", "ok": True}),
+            json.dumps({"type": "cancel"}),
+        ])
+        session = taskbridge.Session(ws, {"instruction": "do it"})
+        future = asyncio.get_running_loop().create_future()
+        future.set_result({"already": "done"})
+        session._waiting["1"] = future
+        await session._read()
+        return future, session
+
+    future, session = _run(drive())
+    assert future.done()
+    assert future.result() == {"already": "done"}
+    assert session.cancelled.is_set()
+
+
+def test_session_read_cleanup_leaves_done_future_alone():
+    # taskbridge.py:176->175 never ran under branch coverage: the
+    # finally block guards future.set_exception(Cancelled()) the same
+    # way, but no test ended _read() with an already-done future
+    # waiting — it must keep its result instead of failing.
+    async def drive():
+        ws = _FrameWs([])
+        session = taskbridge.Session(ws, {"instruction": "do it"})
+        future = asyncio.get_running_loop().create_future()
+        future.set_result({"already": "done"})
+        session._waiting["1"] = future
+        await session._read()
+        return future, session
+
+    future, session = _run(drive())
+    assert session.cancelled.is_set()
+    assert future.done()
+    assert future.result() == {"already": "done"}
+
+
 class _FailingWs(_RecordingWs):
     """A websocket whose iterator raises an unexpected error."""
 
@@ -1309,6 +1353,18 @@ def test_mcp_rpc_returns_result_and_captures_session_id():
     assert client.headers["Mcp-Session-Id"] == "sess-1"
 
 
+def test_mcp_rpc_ignores_headers_that_are_not_session_id():
+    # taskbridge.py:1057->1056 never ran under branch coverage: the
+    # only rpc() header test sends exactly {"Mcp-Session-Id": ...};
+    # other headers run the same loop with the `if` false, untested.
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": []}})
+    client = _mcp_client([
+        _rpc_reply(body, headers={"Content-Type": "application/json"})
+    ])
+    assert _run(client.rpc("tools/list")) == {"tools": []}
+    assert "Mcp-Session-Id" not in client.headers
+
+
 def test_mcp_rpc_non_dict_result_becomes_empty_dict():
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": ["a"]})
     client = _mcp_client([_rpc_reply(body)])
@@ -1385,6 +1441,25 @@ def test_mcp_list_tools_paginates_and_normalizes():
     assert tools[1]["inputSchema"] == {}
     assert tools[2]["inputSchema"] == {}
     assert client.session.calls[1]["body"]["params"] == {"cursor": "page2"}
+
+
+def test_mcp_list_tools_stops_at_max_pages():
+    # taskbridge.py:1140->1161 never ran under branch coverage:
+    # pagination always ends by break on a missing cursor; a server
+    # that keeps returning nextCursor past max_pages has no test
+    # proving the loop stops.
+    page = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+            "tools": [{"name": "search"}],
+            "nextCursor": "more",
+        },
+    })
+    client = _mcp_client([_rpc_reply(page)])
+    tools = _run(client.list_tools(max_pages=1))
+    assert [t["name"] for t in tools] == ["search"]
+    assert len(client.session.calls) == 1
 
 
 # --- Session.__init__ construction ---------------------------------------
@@ -1522,6 +1597,24 @@ def test_run_process_captures_stderr_tail_and_logs_it():
     )
     assert finished.code == 0
     assert finished.stderr == "oops"
+    assert session.logs == ["oops"]
+
+
+def test_run_process_does_not_log_a_blank_stderr_line():
+    # taskbridge.py:1486->1481 never ran under branch coverage:
+    # pump_err() guards session.log() with `if text:`, but every
+    # stderr test writes non-blank lines, so a blank line's skip has
+    # no test. The blank line still lands in the stderr tail.
+    session = _ProcSession()
+    finished = _run(
+        taskbridge.run_process(
+            [sys.executable, "-c",
+             "import sys; sys.stderr.write('oops\\n\\n')"],
+            session,
+        )
+    )
+    assert finished.code == 0
+    assert finished.stderr == "oops\n"
     assert session.logs == ["oops"]
 
 
@@ -1685,6 +1778,25 @@ def test_session_cancel_stops_handler_with_stopped_message():
     _run(taskbridge._session(ws, handler))
     assert [json.loads(f) for f in ws.sent] == [
         {"type": "done", "final_message": "(stopped: time is up)"}
+    ]
+
+
+def test_session_cancel_returns_handler_answer_finished_in_grace_window():
+    # taskbridge.py:625->628 never ran under branch coverage: _session()
+    # waits 2 s after a cancel, but every cancel test has a handler that
+    # outlives the wait, so the work.done() true side — the handler's
+    # answer returned instead of "(stopped: time is up)" — has no test.
+    ws = _SessionWs(
+        _task_message(), frames=[(0.1, json.dumps({"type": "cancel"}))]
+    )
+
+    async def handler(session):
+        await session.cancelled.wait()
+        return "late answer"
+
+    _run(taskbridge._session(ws, handler))
+    assert [json.loads(f) for f in ws.sent] == [
+        {"type": "done", "final_message": "late answer"}
     ]
 
 
