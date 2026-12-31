@@ -368,6 +368,27 @@ def test_run_returns_1_on_an_error_frame(tmp_path):
   asyncio.run(main())
 
 
+def test_run_ignores_an_unknown_frame_kind(tmp_path, capsys):
+  # examples/taskbridge_client.py:177->163 never ran under branch
+  # coverage: run()'s dispatch has no else, so an unrecognized type
+  # falls through to the next frame, but no test sends one before done.
+  async def handler(ws):
+    await ws.recv()  # the task
+    await ws.send(json.dumps({"type": "ping"}))
+    await ws.send(json.dumps({"type": "log", "text": "still here"}))
+    await ws.send(
+        json.dumps({"type": "done", "final_message": "wrote nothing"})
+    )
+
+  async def main():
+    # 1: no output.txt was written; the point is the run reached done
+    # instead of choking on the ping.
+    assert await _run_against(handler, tmp_path / "sandbox") == 1
+
+  asyncio.run(main())
+  assert "<-- log: still here" in capsys.readouterr().out
+
+
 def test_run_returns_1_when_the_server_closes_without_done(tmp_path):
   async def handler(ws):
     await ws.recv()  # the task; then close without a done frame
