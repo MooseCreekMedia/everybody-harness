@@ -493,3 +493,55 @@ small series, and each lands only with its checks green.
       the model. Done Dec 30, 2026: clamped at zero in the same
       code commit (5c21011b), with a test asserting `[0 minutes
       left]` (cc8376a7).
+
+## Later
+
+- [ ] **A model reply with no usage must skip usage reporting, not
+      crash.** Evidence: branch coverage (Dec 31, 2026) shows
+      `serve.py:364->379` never ran — every fake-client reply in
+      `tests/test_harness_units.py` carries `_Usage()`, so the `if
+      reply.usage:` false branch has no test. Nothing proves a
+      reply with `usage=None` still completes the run with no
+      `usage` frame sent and no `usage` trace event.
+- [ ] **A result frame for an already-done future must be ignored.**
+      Evidence: branch coverage (Dec 31, 2026) shows
+      `taskbridge.py:159->139` never ran — `Session._read()`
+      guards `future.set_result` with `if not future.done()`, but
+      no test delivers a result for a future that already completed
+      (e.g. timed out), where an unguarded `set_result` would raise
+      `InvalidStateError` and kill the reader.
+- [ ] **A done future in `_waiting` must survive `_read()`'s
+      cleanup.** Evidence: branch coverage (Dec 31, 2026) shows
+      `taskbridge.py:176->175` never ran — the `finally` block
+      guards `future.set_exception(Cancelled())` the same way, but
+      no test ends `_read()` with an already-done future waiting.
+- [ ] **A handler that finishes inside the cancel grace window must
+      return its answer.** Evidence: branch coverage (Dec 31,
+      2026) shows `taskbridge.py:625->628` never ran — `_session()`
+      waits 2 s after a cancel, but every cancel test has a handler
+      that outlives the wait, so the `work.done()` true side (the
+      handler's answer returned instead of "(stopped: time is
+      up)") has no test.
+- [ ] **A reply header that is not `Mcp-Session-Id` must be
+      ignored.** Evidence: branch coverage (Dec 31, 2026) shows
+      `taskbridge.py:1057->1056` never ran — the only `rpc()`
+      header test sends exactly `{"Mcp-Session-Id": "sess-1"}`;
+      other headers (e.g. `Content-Type`) run the same loop with
+      the `if` false, untested.
+- [ ] **`list_tools()` must stop at `max_pages`.** Evidence:
+      branch coverage (Dec 31, 2026) shows
+      `taskbridge.py:1140->1161` never ran — pagination always ends
+      by `break` on a missing cursor; a server that keeps returning
+      `nextCursor` past `max_pages` has no test proving the loop
+      stops.
+- [ ] **A blank stderr line must not be logged by `run_process()`.**
+      Evidence: branch coverage (Dec 31, 2026) shows
+      `taskbridge.py:1486->1481` never ran — `pump_err()` guards
+      `session.log()` with `if text:`, but every stderr test writes
+      non-blank lines, so a blank line's skip has no test.
+- [ ] **An unknown frame kind must be ignored by the example
+      client.** Evidence: branch coverage (Dec 31, 2026) shows
+      `examples/taskbridge_client.py:177->163` never ran — `run()`'s
+      dispatch has no `else`, so an unrecognized `type` falls
+      through to the next frame, but no test sends one (e.g.
+      `{"type": "ping"}`) before `done`.
