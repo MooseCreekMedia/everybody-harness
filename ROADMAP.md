@@ -496,52 +496,86 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **A model reply with no usage must skip usage reporting, not
+- [x] **A model reply with no usage must skip usage reporting, not
       crash.** Evidence: branch coverage (Dec 31, 2026) shows
       `serve.py:364->379` never ran — every fake-client reply in
       `tests/test_harness_units.py` carries `_Usage()`, so the `if
       reply.usage:` false branch has no test. Nothing proves a
       reply with `usage=None` still completes the run with no
-      `usage` frame sent and no `usage` trace event.
-- [ ] **A result frame for an already-done future must be ignored.**
+      `usage` frame sent and no `usage` trace event. Done Dec 31,
+      2026: one test sets the reply's `usage` to `None` and asserts
+      the run completes, no `usage` frame is sent, and the trace is
+      `['run_start', 'final']`. Commit f161a5fa. Test count
+      273 → 274.
+- [x] **A result frame for an already-done future must be ignored.**
       Evidence: branch coverage (Dec 31, 2026) shows
       `taskbridge.py:159->139` never ran — `Session._read()`
       guards `future.set_result` with `if not future.done()`, but
       no test delivers a result for a future that already completed
       (e.g. timed out), where an unguarded `set_result` would raise
-      `InvalidStateError` and kill the reader.
-- [ ] **A done future in `_waiting` must survive `_read()`'s
+      `InvalidStateError` and kill the reader. Done Dec 31, 2026:
+      one test pre-resolves the waiter, then delivers its result
+      frame, and asserts the original result survives and the
+      session still cancels cleanly. Commit 68deae57.
+- [x] **A done future in `_waiting` must survive `_read()`'s
       cleanup.** Evidence: branch coverage (Dec 31, 2026) shows
       `taskbridge.py:176->175` never ran — the `finally` block
       guards `future.set_exception(Cancelled())` the same way, but
       no test ends `_read()` with an already-done future waiting.
-- [ ] **A handler that finishes inside the cancel grace window must
+      Done Dec 31, 2026: one test ends `_read()` with a pre-resolved
+      waiter and asserts it keeps its result instead of failing.
+      Commit 68deae57.
+- [x] **A handler that finishes inside the cancel grace window must
       return its answer.** Evidence: branch coverage (Dec 31,
       2026) shows `taskbridge.py:625->628` never ran — `_session()`
       waits 2 s after a cancel, but every cancel test has a handler
       that outlives the wait, so the `work.done()` true side (the
       handler's answer returned instead of "(stopped: time is
-      up)") has no test.
-- [ ] **A reply header that is not `Mcp-Session-Id` must be
+      up)") has no test. Done Dec 31, 2026: one test whose handler
+      waits for the cancel, sleeps 0.5 s, and returns "late answer"
+      — asserted as the `done` final message. The first version of
+      the test returned at once and passed without taking the
+      branch (the handler beat the cancel branch entirely); the
+      0.5 s sleep was added after a single-test coverage run showed
+      lines 600-643 never ran. Commits 68deae57, 335442c3.
+      `taskbridge.py` branch coverage is now 100% — the only
+      remaining partial branches in the repo are the three
+      `__main__` lines, each proven by a subprocess boot test.
+- [x] **A reply header that is not `Mcp-Session-Id` must be
       ignored.** Evidence: branch coverage (Dec 31, 2026) shows
       `taskbridge.py:1057->1056` never ran — the only `rpc()`
       header test sends exactly `{"Mcp-Session-Id": "sess-1"}`;
       other headers (e.g. `Content-Type`) run the same loop with
-      the `if` false, untested.
-- [ ] **`list_tools()` must stop at `max_pages`.** Evidence:
+      the `if` false, untested. Done Dec 31, 2026: one test sends a
+      `Content-Type` header and asserts the result returns and no
+      session id is captured. Commit 68deae57.
+- [x] **`list_tools()` must stop at `max_pages`.** Evidence:
       branch coverage (Dec 31, 2026) shows
       `taskbridge.py:1140->1161` never ran — pagination always ends
       by `break` on a missing cursor; a server that keeps returning
       `nextCursor` past `max_pages` has no test proving the loop
-      stops.
-- [ ] **A blank stderr line must not be logged by `run_process()`.**
+      stops. Done Dec 31, 2026: one test calls `list_tools
+      (max_pages=1)` against a server that always returns a cursor
+      and asserts exactly one page is fetched. Commit 68deae57.
+- [x] **A blank stderr line must not be logged by `run_process()`.**
       Evidence: branch coverage (Dec 31, 2026) shows
       `taskbridge.py:1486->1481` never ran — `pump_err()` guards
       `session.log()` with `if text:`, but every stderr test writes
-      non-blank lines, so a blank line's skip has no test.
-- [ ] **An unknown frame kind must be ignored by the example
+      non-blank lines, so a blank line's skip has no test. Done
+      Dec 31, 2026: one test writes `'oops\n\n'` to stderr and
+      asserts only `"oops"` is logged while the tail keeps the blank
+      line (`"oops\n"`). Commit 68deae57.
+- [x] **An unknown frame kind must be ignored by the example
       client.** Evidence: branch coverage (Dec 31, 2026) shows
       `examples/taskbridge_client.py:177->163` never ran — `run()`'s
       dispatch has no `else`, so an unrecognized `type` falls
       through to the next frame, but no test sends one (e.g.
-      `{"type": "ping"}`) before `done`.
+      `{"type": "ping"}`) before `done`. Done Dec 31, 2026: one
+      test sends a `ping` frame, then a `log` frame, then `done`,
+      and asserts the log line still prints and the run reaches
+      `done`. Commit 951ae2a2. Test count 273 → 281, all passing
+      locally (compile + import smoke with dummy env also green;
+      scripted example exit 0 with counts matching: 3 lines /
+      15 words / 10 unique, 30 bytes). Coverage unchanged on lines:
+      `taskbridge.py` 100%, `serve.py` 99% (the `__main__` line
+      only), client 99%, solver 94%.
