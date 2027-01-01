@@ -579,3 +579,19 @@ small series, and each lands only with its checks green.
       15 words / 10 unique, 30 bytes). Coverage unchanged on lines:
       `taskbridge.py` 100%, `serve.py` 99% (the `__main__` line
       only), client 99%, solver 94%.
+
+## Later
+
+- [ ] **CI enforces the branch-coverage floor.** Evidence: the Dec 31
+      session got `taskbridge.py` to 100% branch coverage, but the
+      smoke workflow measures coverage without `--branch` — `python
+      -m coverage run -m pytest tests/ -q` — so a branch regression
+      would still pass CI and the achievement is unguarded. A
+      branch-measured run (Jan 1, 2027) gives `taskbridge.py` 100%,
+      `serve.py` 99% (only the `__main__` line and its branch),
+      `examples/taskbridge_client.py` 99% (same), and
+      `examples/scripted_solve.py` 90% (18 statements + 2 branches,
+      the `__main__` line and its branch uncovered — the 94% floor
+      was statement-only). The workflow and CONTRIBUTING's local
+      commands should run coverage with `--branch` and enforce those
+      four floors; README's floor list follows.
