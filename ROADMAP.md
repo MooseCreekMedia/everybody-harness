@@ -582,7 +582,7 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **CI enforces the branch-coverage floor.** Evidence: the Dec 31
+- [x] **CI enforces the branch-coverage floor.** Evidence: the Dec 31
       session got `taskbridge.py` to 100% branch coverage, but the
       smoke workflow measures coverage without `--branch` — `python
       -m coverage run -m pytest tests/ -q` — so a branch regression
@@ -594,4 +594,12 @@ small series, and each lands only with its checks green.
       the `__main__` line and its branch uncovered — the 94% floor
       was statement-only). The workflow and CONTRIBUTING's local
       commands should run coverage with `--branch` and enforce those
-      four floors; README's floor list follows.
+      four floors; README's floor list follows. Done Jan 1, 2027:
+      smoke.yml runs `coverage run --branch` with floors 100/99/99/90
+      (99d579d0); CONTRIBUTING's local commands and floor text match
+      (bfafae5e); README's floor list reads 90 for the solver
+      (c1c5be6b). Each gate was proven to bite before landing: the
+      +1 thresholds exit 2 (serve/client/solver), and a partial test
+      suite drops `taskbridge.py` to 85% and fails its 100 floor.
+      Test count 281, all passing locally; scripted example exit 0
+      with counts matching (3 / 15 / 10, 30 bytes).
