@@ -15,19 +15,21 @@ CI (`.github/workflows/smoke.yml`) installs the pinned dependencies,
 compiles the modules and the examples, imports them, runs the unit tests under
 coverage, enforces the per-file coverage floor (taskbridge.py 100%,
 serve.py 99%, examples/taskbridge_client.py 99%,
-examples/scripted_solve.py 94% — serve's, the client's, and the
+examples/scripted_solve.py 90% — serve's, the client's, and the
 solver's one uncovered line each is the `__main__` boot, proven by the
-subprocess boot tests and the `--help` test instead of by coverage), and runs
+subprocess boot tests and the `--help` test instead of by coverage;
+the solver's floor is 90 with branches measured — 18 statements and 2
+branches, 18 of 20 — where its old statement-only floor read 94), and runs
 the scripted example end to end on every push and pull request. Run
 the same checks locally before opening a PR:
 
 ```bash
 python -m py_compile serve.py taskbridge.py examples/taskbridge_client.py examples/scripted_solve.py
-MODEL_NAME=smoke-test OPENAI_API_KEY=dummy python -m coverage run -m pytest tests/ -q
+MODEL_NAME=smoke-test OPENAI_API_KEY=dummy python -m coverage run --branch -m pytest tests/ -q
 python -m coverage report --include=taskbridge.py --fail-under=100
 python -m coverage report --include=serve.py --fail-under=99
 python -m coverage report --include=examples/taskbridge_client.py --fail-under=99
-python -m coverage report --include=examples/scripted_solve.py --fail-under=94
+python -m coverage report --include=examples/scripted_solve.py --fail-under=90
 python examples/scripted_solve.py & SOLVER_PID=$!
 python examples/taskbridge_client.py
 kill $SOLVER_PID
