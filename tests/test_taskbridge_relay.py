@@ -523,20 +523,77 @@ def test_serve_forever_serves_a_task_over_websocket():
 
         port = _free_port()
         server = asyncio.create_task(taskbridge.serve_forever(handler, port))
-        for _ in range(100):
-            try:
-                reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                writer.close()
-                await writer.wait_closed()
-                break
-            except ConnectionRefusedError:
-                await asyncio.sleep(0.05)
-        else:
-            raise AssertionError("serve_forever never started listening")
+        await _wait_listening(port)
         async with _ws_connect(f"ws://127.0.0.1:{port}") as ws:
             await ws.send(json.dumps({"type": "task", "instruction": "hi"}))
             reply = json.loads(await ws.recv())
             assert reply == {"type": "done", "final_message": "done!"}
+        server.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await server
+
+    asyncio.run(main())
+
+
+async def _wait_listening(port):
+    """Waits until something accepts TCP on `port` (the server's listen)."""
+    for _ in range(100):
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.close()
+            await writer.wait_closed()
+            return
+        except ConnectionRefusedError:
+            await asyncio.sleep(0.05)
+    raise AssertionError("serve_forever never started listening")
+
+
+def test_serve_forever_serves_a_second_task():
+    """The "indefinitely" in serve_forever's docstring: a second
+    connection after a clean first task gets its own answer."""
+    async def main():
+        async def handler(session):
+            return f"done: {session.instruction}"
+
+        port = _free_port()
+        server = asyncio.create_task(taskbridge.serve_forever(handler, port))
+        await _wait_listening(port)
+        async with _ws_connect(f"ws://127.0.0.1:{port}") as ws:
+            await ws.send(json.dumps({"type": "task", "instruction": "one"}))
+            reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            assert reply == {"type": "done", "final_message": "done: one"}
+        async with _ws_connect(f"ws://127.0.0.1:{port}") as ws:
+            await ws.send(json.dumps({"type": "task", "instruction": "two"}))
+            reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            assert reply == {"type": "done", "final_message": "done: two"}
+        server.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await server
+
+    asyncio.run(main())
+
+
+def test_serve_forever_survives_a_client_disconnecting_mid_task():
+    """A client that vanishes mid-task must not take the server down:
+    the next connection still gets its answer."""
+    async def main():
+        async def handler(session):
+            if session.instruction == "slow":
+                await asyncio.sleep(5)
+            return f"done: {session.instruction}"
+
+        port = _free_port()
+        server = asyncio.create_task(taskbridge.serve_forever(handler, port))
+        await _wait_listening(port)
+        ws = await _ws_connect(f"ws://127.0.0.1:{port}")
+        await ws.send(json.dumps({"type": "task", "instruction": "slow"}))
+        await asyncio.sleep(0.5)
+        await ws.close()
+        await asyncio.sleep(0.5)
+        async with _ws_connect(f"ws://127.0.0.1:{port}") as ws:
+            await ws.send(json.dumps({"type": "task", "instruction": "four"}))
+            reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            assert reply == {"type": "done", "final_message": "done: four"}
         server.cancel()
         with pytest.raises(asyncio.CancelledError):
             await server
