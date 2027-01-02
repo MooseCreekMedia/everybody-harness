@@ -603,3 +603,41 @@ small series, and each lands only with its checks green.
       suite drops `taskbridge.py` to 85% and fails its 100 floor.
       Test count 281, all passing locally; scripted example exit 0
       with counts matching (3 / 15 / 10, 30 bytes).
+
+## Later
+
+- [ ] **Tests: `serve_forever` serves a second task and survives an
+      abrupt disconnect.** Evidence: `test_serve_forever_serves_a_task_
+      over_websocket` serves exactly one task and cancels the server;
+      nothing proves the "indefinitely" in `serve_forever`'s
+      docstring — a second connection after a clean first, or a client
+      that vanishes mid-task (the Dec 19 finding left
+      `asyncio.CancelledError` propagation out of the per-connection
+      path untested). A loopback probe (Jan 2, 2027, scripted handler)
+      shows the behavior is correct: a second task completes after a
+      clean first, and a task completes after a client disconnects
+      mid-task — so this is a test gap, not a bug. Two tests in
+      `tests/test_taskbridge_relay.py`, following the existing
+      `serve_forever` test's pattern.
+- [ ] **Fix README's `model_api` sentence: it names an entry that is
+      not in `submission.yaml`.** Evidence: README line 57 says
+      "`model_api: gemini/gemini-3.8-flash` in `submission.yaml` is
+      only for artifacts you later submit. That entry runs locally
+      only; submit it with a `google-cloud/<id>` model." But live
+      `submission.yaml` declares `model_api:
+      google-cloud/gemini-3.8-flash` — there is no
+      `gemini/gemini-3.8-flash` entry in the file — and
+      `examples/local-run.md` says "Submit with the same `model_api`
+      you generated your `artifacts/` with — do not mix them", which
+      the README sentence contradicts. Rewrite the bullet to match
+      local-run.md and the shipped file.
+- [ ] **CONTRIBUTING's local scripted-run snippet races the solver's
+      listen.** Evidence: CI's scripted-run step waits for port 8765
+      before running the client; CONTRIBUTING's local snippet runs the
+      client immediately after backgrounding the solver, so on a slow
+      machine the client fails with `ConnectionRefusedError` before
+      the solver listens (that failure mode — client exit 1,
+      `ConnectionRefusedError` against a port with nothing listening
+      — was observed Jan 2, 2027; the exact snippet passed 10/10 on
+      this machine, so the race is latent, not live). Give the local
+      snippet the same port wait CI uses.
