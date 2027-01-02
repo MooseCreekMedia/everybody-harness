@@ -31,8 +31,12 @@ python -m coverage report --include=serve.py --fail-under=99
 python -m coverage report --include=examples/taskbridge_client.py --fail-under=99
 python -m coverage report --include=examples/scripted_solve.py --fail-under=90
 python examples/scripted_solve.py & SOLVER_PID=$!
+trap "kill $SOLVER_PID" EXIT
+for i in $(seq 1 30); do
+  python -c "import socket; socket.create_connection(('127.0.0.1', 8765), timeout=1)" 2>/dev/null && break
+  sleep 1
+done
 python examples/taskbridge_client.py
-kill $SOLVER_PID
 ```
 
 (The environment values are dummies: `serve.py` reads `MODEL_NAME` and
