@@ -606,7 +606,7 @@ small series, and each lands only with its checks green.
 
 ## Later
 
-- [ ] **Tests: `serve_forever` serves a second task and survives an
+- [x] **Tests: `serve_forever` serves a second task and survives an
       abrupt disconnect.** Evidence: `test_serve_forever_serves_a_task_
       over_websocket` serves exactly one task and cancels the server;
       nothing proves the "indefinitely" in `serve_forever`'s
@@ -616,10 +616,17 @@ small series, and each lands only with its checks green.
       path untested). A loopback probe (Jan 2, 2027, scripted handler)
       shows the behavior is correct: a second task completes after a
       clean first, and a task completes after a client disconnects
-      mid-task — so this is a test gap, not a bug. Two tests in
-      `tests/test_taskbridge_relay.py`, following the existing
-      `serve_forever` test's pattern.
-- [ ] **Fix README's `model_api` sentence: it names an entry that is
+      mid-task — so this is a test gap, not a bug. Done Jan 2, 2027:
+      two tests in `tests/test_taskbridge_relay.py` — a second task on
+      a new connection after a clean first, and a task after a client
+      disconnects mid-task (the handler sleeps 5 s, the client closes
+      at 0.5 s; the cancel grace window runs, the server survives).
+      A single-test coverage run confirmed the disconnect test drives
+      the `_session` cancel branch (lines 621-641); the `625->628`
+      partial is the grace-window true side, already covered by the
+      Dec 31 test. The existing test now shares the `_wait_listening`
+      helper. Commit e0b999cb. Test count 281 → 283.
+- [x] **Fix README's `model_api` sentence: it names an entry that is
       not in `submission.yaml`.** Evidence: README line 57 says
       "`model_api: gemini/gemini-3.8-flash` in `submission.yaml` is
       only for artifacts you later submit. That entry runs locally
@@ -629,9 +636,12 @@ small series, and each lands only with its checks green.
       `gemini/gemini-3.8-flash` entry in the file — and
       `examples/local-run.md` says "Submit with the same `model_api`
       you generated your `artifacts/` with — do not mix them", which
-      the README sentence contradicts. Rewrite the bullet to match
-      local-run.md and the shipped file.
-- [ ] **CONTRIBUTING's local scripted-run snippet races the solver's
+      the README sentence contradicts. Done Jan 2, 2027: the bullet
+      now says the shipped file declares the sponsored
+      `google-cloud/gemini-3.8-flash` entry and the `gemini/` form is
+      only for artifacts generated from a local run, with the
+      no-mixing rule restated. Commit caf5d982.
+- [x] **CONTRIBUTING's local scripted-run snippet races the solver's
       listen.** Evidence: CI's scripted-run step waits for port 8765
       before running the client; CONTRIBUTING's local snippet runs the
       client immediately after backgrounding the solver, so on a slow
@@ -639,5 +649,7 @@ small series, and each lands only with its checks green.
       the solver listens (that failure mode — client exit 1,
       `ConnectionRefusedError` against a port with nothing listening
       — was observed Jan 2, 2027; the exact snippet passed 10/10 on
-      this machine, so the race is latent, not live). Give the local
-      snippet the same port wait CI uses.
+      this machine, so the race is latent, not live). Done Jan 2,
+      2027: the local snippet now waits for port 8765 and traps the
+      solver kill, matching CI; the snippet was run verbatim and the
+      client exited 0. Commit bffabfd9.
